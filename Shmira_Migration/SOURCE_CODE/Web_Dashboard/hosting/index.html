@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>שמירה — פאנל ניהול מרכזי</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;900&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<style>
+:root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--border:#e2e8f0;--primary:#1d4ed8;--ok:#10b981;--warn:#f59e0b;--bad:#ef4444;--side:#0f172a}
+body.dark{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155}
+*{box-sizing:border-box;font-family:'Heebo',sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink)}
+#login{position:fixed;inset:0;background:#0f172af5;z-index:50;display:flex;align-items:center;justify-content:center}
+.loginCard{background:#1e293b;color:#f1f5f9;border-radius:20px;padding:34px;width:min(430px,92vw);text-align:center}
+input,select,textarea{padding:11px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--ink);font-size:15px;margin:4px 0;width:100%}
+.loginCard input{background:#0b1220;color:#f1f5f9;border-color:#334155}
+button{padding:10px 16px;border:0;border-radius:10px;background:#e2e8f0;color:#0f172a;font-size:14px;cursor:pointer;margin:3px}
+body.dark button{background:#334155;color:#f1f5f9}
+button.primary{background:var(--primary);color:#fff;font-weight:700}
+button.good{background:#065f46;color:#fff}button.danger{background:#7f1d1d;color:#fff}
+button:hover{filter:brightness(1.12)}
+.layout{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+aside{background:var(--side);color:#e2e8f0;padding:20px 14px;position:sticky;top:0;height:100vh}
+aside h1{font-size:21px;margin:4px 8px 2px}aside .sub{color:#94a3b8;font-size:13px;margin:0 8px 18px}
+.nav button{display:block;width:100%;text-align:right;background:transparent;color:#cbd5e1;padding:12px;border-radius:11px;font-size:15px}
+.nav button.on{background:var(--primary);color:#fff;font-weight:700}
+main{padding:20px 26px;max-width:1250px;width:100%;margin:auto}
+.topbar{display:flex;gap:12px;align-items:center;margin-bottom:18px}
+.topbar input{flex:1}.pill{padding:7px 14px;border-radius:999px;background:#e2e8f0;font-size:14px;white-space:nowrap}
+body.dark .pill{background:#334155}.pill.ok{background:#d1fae5;color:#065f46}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px}
+.kpi b{font-size:34px;display:block}.kpi span{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;margin-bottom:16px}
+.card h2{margin:0 0 12px;font-size:19px}
+table{width:100%;border-collapse:collapse}th,td{padding:10px;border-bottom:1px solid var(--border);text-align:right}
+tr.clickable{cursor:pointer}tr.clickable:hover{background:#1d4ed812}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}
+.badge{background:var(--bad);color:#fff;border-radius:999px;padding:0 8px;font-size:12px}
+.row{display:flex;align-items:center;gap:10px;margin:8px 0}.row label{flex:1}
+input[type=color]{width:62px;height:40px;padding:2px;flex:none}
+input[type=checkbox]{width:auto;transform:scale(1.3)}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:7px}
+.appChk{display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:9px;cursor:pointer}
+#log{font-size:13px;color:var(--muted);max-height:300px;overflow:auto;white-space:pre-wrap}
+.module{display:none}.module.on{display:block}
+.grid2{display:grid;grid-template-columns:1fr 360px;gap:20px}@media(max-width:1000px){.grid2{grid-template-columns:1fr}.layout{grid-template-columns:1fr}aside{position:static;height:auto}}
+.phone{width:320px;margin:auto;background:#000;border-radius:42px;padding:11px}
+.screen{border-radius:32px;overflow:hidden;min-height:580px;display:flex;flex-direction:column}
+.p-head{padding:18px 16px 4px;font-size:24px;font-weight:900}.p-body{padding:10px 14px;flex:1}
+.p-card{border-radius:16px;padding:15px;margin-bottom:12px;text-align:center}
+.p-btn{border-radius:12px;padding:12px;text-align:center;color:#fff;font-weight:700;margin:7px 0}
+.p-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.p-tile{border-radius:15px;padding:12px 3px;text-align:center;font-size:13px}
+canvas{width:100%;height:180px}
+</style>
+</head>
+<body>
+<div id="login"><div class="loginCard">
+  <div style="font-size:56px">🛡️</div><h2>פאנל ניהול שמירה</h2>
+  <div style="color:#94a3b8;margin-bottom:12px">כניסת מפקח ראשי עם חשבון Google</div>
+  <button class="primary" style="width:100%;padding:13px" onclick="loginGoogle()">התחבר עם Google</button>
+  <div id="loginStatus" style="color:#fca5a5;margin-top:10px"></div>
+</div></div>
+
+<div class="layout">
+<aside>
+  <h1>🛡️ שמירה</h1><div class="sub">פאנל ניהול מרכזי</div>
+  <nav class="nav" id="nav"></nav>
+  <div style="margin-top:20px;padding:0 8px" class="muted" id="who"></div>
+  <button onclick="document.body.classList.toggle('dark')" style="width:100%">🌙 מצב כהה / בהיר</button>
+  <button onclick="logout()" style="width:100%">יציאה</button>
+</aside>
+<main>
+  <div class="topbar">
+    <input id="globalSearch" placeholder="חיפוש גלובלי: שם, טלפון, שם משתמש…" oninput="renderAll()">
+    <span class="pill" id="bell">🔔 0 בקשות</span>
+    <span class="pill" id="conn">מתחבר…</span>
+  </div>
+  <section class="module" id="mod-dash"></section>
+  <section class="module" id="mod-devices"></section>
+  <section class="module" id="mod-store"></section>
+  <section class="module" id="mod-queue"></section>
+  <section class="module" id="mod-studio"></section>
+  <section class="module" id="mod-msg"></section>
+  <section class="module" id="mod-ota"></section>
+  <section class="module" id="mod-lists"></section>
+  <section class="module" id="mod-supervisors"></section>
+  <section class="module" id="mod-audit"></section>
+</main>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let devices=JSON.parse(localStorage.getItem('shmira_devices')||'[]');
+let requests=[],appsByCode={},audit=JSON.parse(localStorage.getItem('shmira_audit')||'[]');
+let selected=null,blocksToday=0,currentMod='dash';
+const MODS=[['dash','📊 דשבורד'],['devices','📱 משתמשים ומכשירים'],['store','🏪 חנות וכללי סינון'],
+ ['queue','✉️ מוקד בקשות'],['studio','🎨 עורך אפליקציה'],['msg','📩 הודעות ותפוצה'],
+ ['ota','⬆️ עדכוני תוכנה'],['lists','⚪⚫ רשימה לבנה / שחורה'],['supervisors','🛡 מפקחים'],['audit','🧾 יומן ביקורת']];
+$('nav').innerHTML=MODS.map(m=>`<button data-mod="${m[0]}" onclick="showMod('${m[0]}')">${m[1]}</button>`).join('');
+function showMod(m){ currentMod=m;
+  $('globalSearch').style.display=(m==='devices')?'':'none';
+  document.querySelectorAll('.module').forEach(e=>e.classList.remove('on'));
+  $('mod-'+m).classList.add('on');
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.mod===m));
+  renderAll();
+}
+const client=mqtt.connect('wss://broker.hivemq.com:8884/mqtt',{clientId:'shmira-admin-'+Math.random().toString(16).slice(2,10)});
+client.on('connect',()=>{ $('conn').textContent='מחובר לשרת ✓'; $('conn').className='pill ok';
+  devices.forEach(subscribe); renderAll(); });
+client.on('message',(topic,payload)=>{ try{ handle(topic,JSON.parse(payload.toString())); }catch(e){} });
+
+async function sha256hex(t){ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
+async function topicBase(code){ const n=code.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  return 'shmira1/'+(await sha256hex('shmira:'+n)).slice(0,36); }
+async function subscribe(d){ d.base=await topicBase(d.code); client.subscribe(d.base+'/up'); }
+function save(){ localStorage.setItem('shmira_devices',JSON.stringify(devices.map(({base,...d})=>d))); }
+function logAudit(action){ audit.unshift({ts:Date.now(),who:sessionStorage.getItem('shmira_supervisor')||'',action});
+  audit=audit.slice(0,200); localStorage.setItem('shmira_audit',JSON.stringify(audit)); }
+function base(type){ return {v:1,id:crypto.randomUUID(),from:'guardian',type,ts:Date.now()}; }
+async function publish(d,msg){ if(!d.base) await subscribe(d); client.publish(d.base+'/down',JSON.stringify(msg)); }
+function publishAll(msg){ devices.forEach(d=>publish(d,msg)); }
+
+const MAIN_EMAIL='eyalyagen123@gmail.com';
+firebase.initializeApp({apiKey:"AIzaSyCpNzmbBMioO96l8UmZPb8vVYqETfvIt-g",
+  authDomain:"shmira-936c9.firebaseapp.com",projectId:"shmira-936c9",
+  storageBucket:"shmira-936c9.firebasestorage.app",messagingSenderId:"166293964604",
+  appId:"1:166293964604:web:a4e2bd695007d75805c039"});
+async function loginGoogle(){
+  $('loginStatus').textContent='פותח התחברות Google…';
+  try{
+    const provider=new firebase.auth.GoogleAuthProvider();
+    const res=await firebase.auth().signInWithPopup(provider);
+    await enterPanel(res.user);
+  }catch(e){ $('loginStatus').textContent='ההתחברות נכשלה: '+e.message; }
+}
+async function enterPanel(user){
+  if(!user) return;
+  if((user.email||'').toLowerCase()!==MAIN_EMAIL){
+    $('loginStatus').textContent='החשבון הזה אינו המפקח הראשי';
+    await firebase.auth().signOut(); return;
+  }
+  sessionStorage.setItem('shmira_supervisor',user.email);
+  $('login').style.display='none';
+  $('who').textContent='מחובר: '+user.email+' (מפקח ראשי)';
+  logAudit('כניסה לפאנל עם Google');
+  // load protected devices registered under main supervisor
+  const h=(await sha256hex(MAIN_EMAIL)).slice(0,24);
+  const topic='shmira1/reg-'+h+'/+';
+  const handler=(t,payload)=>{ if(!t.startsWith('shmira1/reg-'+h+'/')) return;
+    try{ const o=JSON.parse(payload.toString());
+      let ex=o.code&&devices.find(d=>d.code===o.code);
+      if(!ex&&o.name){ const same=devices.find(d=>(d.name||'').toLowerCase()===o.name.toLowerCase());
+        if(same&&(o.ts||0)>=(same.registered||0)){ same.code=o.code; same.base=null; same.failed=false;
+          subscribe(same); ex=same; } }
+      if(ex){ ex.registered=o.registered||o.ts||ex.registered||0; ex.expires=o.expires||0;
+        if(o.name)ex.name=o.name; if(o.phone)ex.phone=o.phone; if(o.device_id)ex.device_id=o.device_id; if(o.email)ex.username=o.email; save(); renderAll(); }
+      if(o.code&&!ex){
+        const d={code:o.code,name:o.name||'',phone:o.phone||'',username:o.email||'',device_id:o.device_id||'',device:o.model||'',status:'',last:0,registered:o.registered||o.ts||0,expires:o.expires||0};
+        devices.push(d); save(); subscribe(d); renderAll();
+      } }catch(e){} };
+  client.on('message',handler); client.subscribe(topic);
+  // keep listening: new devices appear live without refresh
+  devices.forEach(subscribe); renderAll();
+}
+firebase.auth().onAuthStateChanged(u=>{ if(u){ enterPanel(u); loadFirestoreDevices(); } });
+function loadFirestoreDevices(){
+  try{ firebase.firestore().collection('devices').onSnapshot(snap=>{
+    snap.forEach(doc=>{ const d=doc.data(); if(!d.code) return;
+      let ex=devices.find(x=>x.code===d.code);
+      if(!ex){ ex={code:d.code}; devices.push(ex); }
+      ex.name=d.name||ex.name; ex.phone=d.phone||ex.phone;
+      ex.username=d.email||ex.username; ex.device=d.model||ex.device; ex.device_id=d.device_id||ex.device_id;
+      ex.registered=d.registered||ex.registered; ex.expires=d.expires||ex.expires;
+    });
+    saveDevices(); renderAll();
+  },err=>console.warn('firestore',err)); }catch(e){}
+}
+async function logout(){ sessionStorage.removeItem('shmira_supervisor'); try{await firebase.auth().signOut();}catch(e){} location.reload(); }
+
+let pendingAdd=null;
+async function addDevice(){
+  const code=$('devCode').value.trim();
+  if(code.replace(/[^A-Za-z0-9]/g,'').length<12){ alert('הזן קוד חיבור מלא'); return; }
+  const d={code,name:$('devName').value.trim(),phone:$('devPhone').value.trim(),username:'',device:'',status:'',last:0};
+  await subscribe(d); pendingAdd=d;
+  publish(d,base('ping')); publish(d,base('sync_request'));
+  const start=Date.now();
+  const iv=setInterval(()=>{ if(d.last>0){ clearInterval(iv);
+      if(!devices.find(x=>x.code===code)) devices.push(d);
+      save(); selected=code; logAudit('הוספת מכשיר '+(d.name||code)); renderAll(); }
+    else if(Date.now()-start>20000){ clearInterval(iv);
+      alert('המכשיר לא נמצא ✗'); client.unsubscribe(d.base+'/up'); }
+    else publish(d,base('ping')); },2000);
+}
+function handle(topic,msg){
+  if(msg.from!=='protected') return;
+  let d=devices.find(x=>x.base&&topic.startsWith(x.base));
+  if(!d&&pendingAdd&&pendingAdd.base&&topic.startsWith(pendingAdd.base)) d=pendingAdd;
+  if(!d) return;
+  d.last=Date.now(); d.failed=false; if(msg.device_id)d.device_id=msg.device_id;
+  if(msg.owner)d.name=msg.owner; if(msg.phone)d.phone=msg.phone;
+  if(msg.username)d.username=msg.username; if(msg.device)d.device=msg.device;
+  if(msg.type==='status'||msg.type==='announce')
+    d.status='הגנה '+(msg.protection?'פעילה':'כבויה')+' • נגישות '+(msg.accessibility?'פעילה':'כבויה');
+  if(msg.type==='ping') publish(d,base('pong'));
+  if(msg.type==='request'&&!requests.find(r=>r.id===(msg.req_id||msg.id)))
+    requests.unshift({id:msg.req_id||msg.id,code:d.code,pkg:msg.pkg,label:msg.label,name:d.name});
+  if(msg.type==='apps'){ if(msg.reset)appsByCode[d.code]=[];
+    appsByCode[d.code]=(appsByCode[d.code]||[]).concat(msg.apps||[]); }
+  if(msg.type==='blocked') blocksToday++;
+  save(); renderAll();
+}
+function lastText(d){ if(d.failed)return '<span class="bad">לא ענה ✗</span>';
+  if(!d.last)return '<span class="bad">עוד לא נראה</span>';
+  const m=Math.floor((Date.now()-d.last)/60000);
+  return m<16?'<span class="ok">מחובר ✓</span>':'<span class="warn">לפני '+m+' דק׳</span>'; }
+function filtered(){ const q=($('globalSearch').value||'').toLowerCase();
+  return devices.filter(d=>!q||((d.name||'')+' '+(d.phone||'')+' '+(d.username||'')).toLowerCase().includes(q)); }
+
+setInterval(()=>{ if(sessionStorage.getItem('shmira_supervisor')) renderAll(); },30000);
+setInterval(()=>{ if(sessionStorage.getItem('shmira_supervisor'))
+  devices.forEach(d=>{publish(d,base('ping'));publish(d,base('sync_request'));}); },120000);
+function dedupeDevices(){
+  const byName={};
+  devices.forEach(d=>{const k=((d.email||d.username||'')+'|'+(d.device_id||d.name||d.code||'')).toLowerCase();
+    if(!byName[k]||(d.last||0)>(byName[k].last||0))byName[k]=d;});
+  devices=Object.values(byName);
+  if(selected&&!devices.find(d=>d.code===selected))selected=devices.length?devices[0].code:null;
+  devices.forEach(subscribe);
+}
+function renderAll(){ dedupeDevices();
+  $('bell').textContent='🔔 '+requests.length+' בקשות';
+  if(currentMod==='dash') renderDash();
+  if(currentMod==='devices') renderDevices();
+  if(currentMod==='store') renderStore();
+  if(currentMod==='queue') renderQueue();
+  if(currentMod==='studio') renderStudio();
+  if(currentMod==='msg') renderMsg();
+  if(currentMod==='ota') renderOta();
+  if(currentMod==='lists') renderLists();
+  if(currentMod==='supervisors') renderSupervisors();
+  if(currentMod==='audit') renderAudit();
+}
+function subText(d){
+  const fmt=t=>new Date(t*1000).toLocaleDateString('he-IL');
+  let s=d.registered?'נרשם '+fmt(d.registered):'';
+  if(d.expires){ const left=Math.floor((d.expires-Date.now()/1000)/86400);
+    s+=(s?' • ':'')+'עד '+fmt(d.expires)+(left>=0?' (נותרו '+left+' ימים)':' (פג!)');
+  } else if(d.registered) s+=' • ללא הגבלה';
+  return s||'—';
+}
+async function publishInvite(kind,days){
+  const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code=''; const arr=new Uint8Array(8); crypto.getRandomValues(arr);
+  arr.forEach(b=>code+=chars[b%chars.length]);
+  const topic='shmira1/inv-'+(await sha256hex('invite:'+code)).slice(0,36);
+  const payload={kind,main:MAIN_EMAIL,ts:Math.floor(Date.now()/1000),days};
+  if(kind==='supervisor') payload.devices=devices.map(d=>d.code);
+  client.publish(topic,JSON.stringify(payload),{retain:true});
+  logAudit('יצירת קוד '+kind+' ל-'+days+' ימים');
+  return code;
+}
+async function createUserCode(){
+  const days=parseInt($('codeDays').value);
+  $('newCode').value=await publishInvite('user',days);
+}
+async function createSupervisorCode(){
+  $('newCode').value=await publishInvite('supervisor',0);
+}
+function copyCode(){
+  const v=$('newCode').value; if(!v) return;
+  navigator.clipboard.writeText(v); alert('הקוד הועתק: '+v);
+}
+function renderDash(){
+  const online=devices.filter(d=>d.last&&Date.now()-d.last<16*60000).length;
+  $('mod-dash').innerHTML=`
+  <div class="kpis">
+    <div class="kpi"><b>${devices.length}</b><span>מכשירים רשומים</span></div>
+    <div class="kpi"><b class="ok">${online}</b><span>מחוברים כרגע</span></div>
+    <div class="kpi"><b class="warn">${requests.length}</b><span>בקשות ממתינות</span></div>
+    <div class="kpi"><b class="bad">${blocksToday}</b><span>ניסיונות חסימה (מושב זה)</span></div>
+  </div>
+  <div class="card"><h2>מכשירים אחרונים</h2>
+  <table><tr><th>משתמש</th><th>טלפון</th><th>מכשיר</th><th>סטטוס</th><th>חיבור</th><th>רישום ותוקף</th></tr>
+  ${filtered().map(d=>`<tr class="clickable" onclick="openDevice('${d.code}')">
+    <td><b>${esc(d.name||'—')}</b> ${d.username?'<span class="muted">@'+esc(d.username)+'</span>':''}</td>
+    <td>${esc(d.phone||'')}</td><td>${esc(d.device||'')}</td>
+    <td>${esc(d.status||'')}</td><td>${lastText(d)}</td><td>${subText(d)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">אין מכשירים — הוסף במסך משתמשים ומכשירים</td></tr>'}
+  </table></div>`;
+}
+function openDevice(code){
+  if(selected===code){ selected=null; renderAll(); return; }
+  selected=code; showMod('devices');
+  const d=devices.find(x=>x.code===code); if(d){ publish(d,base('ping')); publish(d,base('sync_request')); } }
+function renderDevices(){
+  // dedupe: same name -> keep the one with email
+  const byName={};
+  devices.forEach(d=>{const k=((d.email||d.username||'')+'|'+(d.device_id||d.name||d.code||'')).toLowerCase();
+    if(!byName[k]||(d.last||0)>(byName[k].last||0))byName[k]=d;});
+  devices=Object.values(byName);
+  const list=filtered();
+  const d=list.find(x=>x.code===selected);
+  const apps=d?(appsByCode[d.code]||[]).slice().sort((a,b)=>a.l.localeCompare(b.l,'he')):[];
+  $('mod-devices').innerHTML=`
+  <div class="card"><h2>🔑 קוד חיבור למשתמש חדש</h2>
+    <div class="muted">בחר לכמה זמן המשתמש יעבוד, צור קוד ושלח לו. הוא נכנס עם Google ומזין את הקוד, והמכשיר יופיע כאן אוטומטית.</div>
+    <div class="row" style="margin-top:10px">
+      <select id="codeDays">
+        <option value="7">שבוע (7 ימים)</option>
+        <option value="30" selected>חודש (30 יום)</option>
+        <option value="90">3 חודשים (90 יום)</option>
+        <option value="365">שנה (365 יום)</option>
+        <option value="0">ללא הגבלה</option>
+      </select>
+      <button class="primary" onclick="createUserCode()">צור קוד חיבור</button>
+      <input id="newCode" readonly placeholder="הקוד יופיע כאן" style="font-weight:700;font-size:18px;text-align:center">
+      <button onclick="copyCode()">העתק</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button onclick="createSupervisorCode()">🛡 צור קוד למפקח תחתיי</button>
+    </div>
+  </div>
+  <div class="card"><h2>הוסף מכשיר מוגן</h2>
+    <div class="row"><input id="devName" placeholder="שם המשתמש"><input id="devPhone" placeholder="טלפון">
+    <input id="devCode" placeholder="קוד חיבור"><button class="primary" onclick="addDevice()">חבר מכשיר</button></div>
+  </div>
+  <div class="card"><h2>כל המשתמשים והמכשירים (${list.length})</h2>
+  <table><tr><th></th><th>משתמש</th><th>טלפון</th><th>מכשיר</th><th>סטטוס</th><th>חיבור</th><th>בקשות</th></tr>
+  ${list.map(x=>`<tr class="clickable" onclick="openDevice('${x.code}')">
+    <td><input type="checkbox" class="bulk" value="${x.code}" onclick="event.stopPropagation()"></td>
+    <td><b>${esc(x.name||'—')}</b></td><td>${esc(x.phone||'')}</td><td>${esc(x.device||'')}</td>
+    <td>${esc(x.status||'')}</td><td>${lastText(x)}</td>
+    <td>${requests.filter(r=>r.code===x.code).length||''}</td></tr>`).join('')}
+  ${list.length?'':'<div class="muted">לא נמצא משתמש בשם הזה</div>'}
+  </table>
+  <div style="margin-top:10px"><b>פעולות מרוכזות על המסומנים:</b>
+    <button onclick="bulkCmd('temp_all',{minutes:15})">פתח הכול 15 דק׳</button>
+    <button onclick="bulkCmd('protection',{on:true})">הדלק הגנה</button>
+    <button onclick="bulkCmd('protection',{on:false})">כבה הגנה</button>
+    <button onclick="bulkMsg()">שלח הודעה</button>
+  </div></div>
+  ${d?`<div class="card"><h2>📱 ${esc(d.name||d.device||'מכשיר')}</h2>
+    <div class="muted">${d.username?'@'+esc(d.username)+' • ':''}${esc(d.phone||'')} • ${esc(d.device||'')}${d.device_id?' • 🆔 '+esc(d.device_id):''}</div>
+    <div style="margin:8px 0">${lastText(d)} <span class="muted">${esc(d.status||'')}</span></div>
+    <button onclick="checkConn(event)">בדוק חיבור</button>
+    <button onclick="cmd('sync_request')">כפה סנכרון</button>
+    <button class="good" onclick="cmd('temp_all',{minutes:15})">פתח הכול 15 דק׳</button>
+    <button onclick="customOpen()">⏱ פתח לזמן שאבחר</button>
+    <button onclick="cmd('temp_all',{minutes:0})">בטל פתיחה</button>
+    <button onclick="cmd('protection',{on:true})">הדלק הגנה</button>
+    <button onclick="cmd('protection',{on:false})">כבה הגנה</button>
+    <button class="danger" onclick="cmd('lock')">נעל מכשיר</button>
+    <button class="danger" onclick="removeDevice()">הסר</button>
+    <div class="row" style="max-width:420px"><input id="pin" placeholder="קוד ניהול חדש">
+    <button onclick="setPin()">קבע PIN</button></div>
+    <h3>אפליקציות (${apps.length})</h3>
+    <div class="apps">${apps.map(a=>`<label class="appChk">
+      <input type="checkbox" ${a.a?'checked':''} onchange="setApp('${a.p}',this.checked)">
+      ${esc(a.l)}${a.b?' <span class="muted">(בסיסי)</span>':''}</label>`).join('')||'<span class="muted">לחץ כפה סנכרון</span>'}</div>
+  </div>`:''}`;
+}
+function customOpen(){ const n=parseInt(prompt('כמה לפתוח? (מספר)')||'0'); if(!(n>0))return;
+  const u=(prompt('יחידה: דקות / שעות / ימים / שבועות','דקות')||'דקות').trim();
+  const mult=u==='שעות'?60:u==='ימים'?1440:u==='שבועות'?10080:1;
+  cmd('temp_all',{minutes:n*mult}); alert('נשלח: פתיחה ל־'+n+' '+u); }
+function cur(){ return devices.find(x=>x.code===selected); }
+function cmd(type,extra){ const d=cur(); if(d){ publish(d,Object.assign(base(type),extra||{}));
+  logAudit(type+' → '+(d.name||d.code)); } }
+function bulkCmd(type,extra){ document.querySelectorAll('.bulk:checked').forEach(cb=>{
+  const d=devices.find(x=>x.code===cb.value); if(d)publish(d,Object.assign(base(type),extra||{})); });
+  logAudit('פעולה מרוכזת '+type); }
+function bulkMsg(){ const body=prompt('תוכן ההודעה למסומנים:'); if(!body)return;
+  document.querySelectorAll('.bulk:checked').forEach(cb=>{ const d=devices.find(x=>x.code===cb.value);
+    if(d)publish(d,Object.assign(base('message'),{title:'הודעה מהמפקח',body})); });
+  logAudit('הודעה מרוכזת'); }
+function setApp(pkg,allow){ cmd('set_app',{pkg,allow}); }
+function setPin(){ const pin=$('pin').value.trim(); if(pin.length<4){alert('לפחות 4 ספרות');return;} cmd('set_pin',{pin}); }
+function checkConn(ev){ const d=cur(); if(!d)return; const start=Date.now();
+  const btn=ev&&ev.target; const old=btn?btn.textContent:'';
+  if(btn){btn.textContent='⏳ בודק חיבור…';btn.disabled=true;}
+  publish(d,base('ping')); publish(d,base('sync_request'));
+  const iv=setInterval(()=>{ if(d.last>=start){clearInterval(iv);d.failed=false;save();
+      if(btn){btn.textContent=old;btn.disabled=false;}
+      alert('המכשיר מחובר ✓\n'+(d.status||''));renderAll();}
+    else if(Date.now()-start>15000){clearInterval(iv);d.failed=true;save();
+      if(btn){btn.textContent=old;btn.disabled=false;}
+      alert('המכשיר לא ענה ✗');renderAll();}
+    else publish(d,base('ping')); },2000); }
+function removeDevice(){ if(!confirm('להסיר את המכשיר?'))return;
+  devices=devices.filter(x=>x.code!==selected); selected=null; save(); logAudit('הסרת מכשיר'); renderAll(); }
+
+const CATALOG=[['וואטסאפ','com.whatsapp',1],['הגדרות','com.android.settings',1],['טלפון','com.google.android.dialer',1],
+['הודעות','com.google.android.apps.messaging',1],['מצלמה','com.sec.android.app.camera',1],['גלריה','com.sec.android.gallery3d',1],
+['בנק לאומי','com.leumi.leumiwallet',1],['בנק הפועלים','com.ideomobile.hapoalim',1],['דיסקונט','com.ideomobile.discount',1],
+['מזרחי־טפחות','com.MizrahiTefahot.nh',1],['כללית','clalit.android',1],['מכבי','com.ideomobile.maccabi',1],
+['מאוחדת','org.meuhedet.android',1],['לאומית','leumit.mobile',1],['Waze','com.waze',1],['מפות','com.google.android.apps.maps',1],
+['Moovit','com.tranzmate',1],['פנגו','com.unicell.pangoandroid',1],['MyGov','com.govil.mygov',1],['פיקוד העורף','com.alert.meserhadash',1],
+['Gmail','com.google.android.gm',0],['Zoom','us.zoom.videomeetings',0],['Google Meet','com.google.android.apps.tachyon',0],
+['ספריא','org.sefaria.sefaria',0],['Drive','com.google.android.apps.docs',0],['יומן','com.google.android.calendar',1],
+['שעון','com.sec.android.app.clockpackage',1],['מחשבון','com.sec.android.app.popupcalculator',1],
+['Gett','com.gettaxi.android',1],['רב־קו','com.mosko.ravkav',1],['Outlook','com.microsoft.office.outlook',1],['Teams','com.microsoft.teams',1],['רכבת ישראל','com.moblin.israeltrain',1],['אגד','com.egged.app',1],['דן','com.dan.app',1],['Yango','com.yango.app',1],['אל על','com.elal.app',1],['ישראייר','com.israir.app',1],['בינלאומי','com.fibi.mobile',1],['בנק ירושלים','com.bankjerusalem.mobile',1],['Bit','com.bnhp.payments.paymentsapp',1],['PayBox','com.payboxapp',1],['מקס','il.co.max.mobile',1],['ישראכרט','com.isracard.mobile',1],['מד״א','org.mdais.app',1],['ביטוח לאומי','com.btl.app',1],['דואר ישראל','com.israelpost.app',1],['חברת החשמל','com.iec.mobile',1],['הידברות','com.hidabroot.app',1],['ערוץ 7','com.arutz7.app',1],['כיכר השבת','com.kikar.app',1],['בחדרי חרדים','com.bhol.app',1],['דף יומי','com.dafyomi.app',1],['תהילים','com.tehillim.app',1],['סידור','com.siddur.app',1],['זמני היום','com.zmanim.app',1],['לוח עברי','com.luach.app',1],['חב״ד','com.chabad.app',1],['Docs','com.google.android.apps.docs.editors.docs',1],['Sheets','com.google.android.apps.docs.editors.sheets',1],['Keep','com.google.android.keep',1],['שופרסל','com.shufersal.app',1],['רמי לוי','com.ramilevy.app',1],['וולט','com.wolt.app',1],['תן ביס','com.tenbis.app',1]];
+let studio=JSON.parse(localStorage.getItem('shmira_studio')||'null')||{
+ primary:'#1d4ed8',success:'#10b981',bg:'#f8fafc',card:'#ffffff',ink:'#0f172a',
+ app_name:'שמירה',status_text:'המכשיר מוגן ופעיל',plan_name:'מורחב',
+ font_scale:1,radius:16,basic_whatsapp:true,basic_settings:true,show_store:true,show_requests:true,
+ pages:[],basic_apps:CATALOG.filter(a=>a[2]).map(a=>a[1])};
+function saveStudio(){ localStorage.setItem('shmira_studio',JSON.stringify(studio)); }
+// New catalog apps are open by default: merge defaults into saved selection
+CATALOG.filter(a=>a[2]).forEach(a=>{ if(!studio.basic_apps.includes(a[1])) studio.basic_apps.push(a[1]); });
+saveStudio();
+function renderStore(){
+  $('mod-store').innerHTML=`<div class="card"><h2>🏪 חנות כשרה וכללי סינון</h2>
+  <div class="muted" style="margin-bottom:10px">אפליקציות מסומנות פתוחות מלכתחילה בכל המכשירים. הפרסום חל על קיימים ועתידיים.</div>
+  <div class="apps">${CATALOG.map(a=>`<label class="appChk">
+    <input type="checkbox" class="basicApp" value="${a[1]}" ${studio.basic_apps.includes(a[1])?'checked':''}
+      onchange="toggleBasic('${a[1]}',this.checked)"> ${a[0]}</label>`).join('')}</div>
+  <div style="margin-top:14px"><button class="primary" onclick="publishGlobal()">🌍 פרסם לכל המכשירים</button></div>
+  <div class="card"><h2>➕ הוסף אפליקציה לחנות (בלי עדכון תוכנה)</h2>
+  <div class="row"><input id="catName" placeholder="שם האפליקציה">
+  <input id="catPkg" placeholder="שם חבילה, למשל com.example.app">
+  <input id="catCat" placeholder="קטגוריה">
+  <button class="primary" onclick="addCatalog()">הוסף ופרסם</button></div>
+  <div class="muted">${(studio.catalog_extra||[]).map(x=>esc(x.name)).join(', ')||'עדיין לא נוספו אפליקציות מהפאנל'}</div></div>
+  </div>
+  <div class="card"><h2>מסלולי סינון</h2>
+    <button onclick="profile('basic')">בסיסי — ניווט ותקשורת</button>
+    <button onclick="profile('expanded')">מורחב — כולל בנקים ובריאות</button>
+    <button onclick="profile('strict')">מחמיר — מינימום</button>
+    <div class="muted">בחירת מסלול מסמנת את האפליקציות המתאימות; פרסום מחיל על כולם.</div>
+  </div>`;
+}
+function toggleBasic(pkg,on){ studio.basic_apps=on?[...new Set([...studio.basic_apps,pkg])]
+  :studio.basic_apps.filter(p=>p!==pkg); saveStudio(); }
+function profile(name){
+  const sets={basic:['com.whatsapp','com.waze','com.google.android.dialer','com.android.settings'],
+   strict:['com.google.android.dialer','com.android.settings'],
+   expanded:CATALOG.filter(a=>a[2]).map(a=>a[1])};
+  studio.basic_apps=sets[name]; studio.plan_name=name==='basic'?'בסיסי':name==='strict'?'מחמיר':'מורחב';
+  saveStudio(); renderAll();
+}
+function publishGlobal(){
+  const msg=Object.assign(base('config_global'),{config:studio});
+  client.publish('shmira1/global-config',JSON.stringify(msg),{retain:true});
+  logAudit('פרסום הגדרות גלובלי'); alert('פורסם לכל המכשירים ✓');
+}
+function listArr(key){ if(!Array.isArray(studio[key])) studio[key]=[]; return studio[key]; }
+function addCatalog(){
+  const name=$('catName').value.trim(), pkg=$('catPkg').value.trim(), cat=$('catCat').value.trim()||'נוסף מהפאנל';
+  if(!name||!pkg){ alert('מלא שם ושם חבילה'); return; }
+  if(!Array.isArray(studio.catalog_extra)) studio.catalog_extra=[];
+  studio.catalog_extra.push({name,pkg,category:cat});
+  saveStudio(); publishGlobal(); renderAll();
+}
+function renderSupervisors(){
+  $('mod-supervisors').innerHTML=`<div class="card"><h2>🛡 מפקחים</h2>
+  <div class="muted">מפקח ראשי: ${MAIN_EMAIL}. מפקחים תחתיי מצטרפים בקוד מהמסך משתמשים ומכשירים.
+  רשימת מפקחים פעילים וביטול הרשאה יופיעו כאן כשהמפקחים יירשמו ב־Firestore.</div>
+  <table><tr><th>מייל</th><th>תפקיד</th><th>סטטוס</th></tr>
+  <tr><td>${MAIN_EMAIL}</td><td>מפקח ראשי</td><td class="ok">פעיל</td></tr></table></div>`;
+}
+function renderLists(){
+  const white=listArr('whitelist_apps'), black=listArr('blacklist_apps');
+  const labels=studio.list_labels||{};
+  const row=(pkg,key)=>`<div class="card" style="margin:8px 0;display:flex;justify-content:space-between;align-items:center">
+    <div><b>${esc(labels[pkg]||pkg)}</b><div class="muted">${esc(pkg)}</div></div>
+    <button class="danger" onclick="removeFromList('${key}','${esc(pkg)}')">הסר</button></div>`;
+  $('mod-lists').innerHTML=`
+  <div class="card"><h2>⚪ רשימה לבנה — פתוח לכולם (${white.length})</h2>
+    <div class="muted">אפליקציות כאן פתוחות אוטומטית בכל המכשירים, קיימים ועתידיים, בלי בקשת אישור.</div>
+    ${white.map(p=>row(p,'whitelist_apps')).join('')||'<div class="muted">הרשימה ריקה</div>'}
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <input id="whitePkg" placeholder="שם חבילה, למשל com.whatsapp" style="flex:2">
+      <input id="whiteLabel" placeholder="שם תצוגה" style="flex:1">
+      <button class="good" onclick="addToList('whitelist_apps','whitePkg','whiteLabel')">הוסף</button></div></div>
+  <div class="card"><h2>⚫ רשימה שחורה — חסום לכולם (${black.length})</h2>
+    <div class="muted">אפליקציות כאן חסומות בכל המכשירים, גם אם אושרו בעבר.</div>
+    ${black.map(p=>row(p,'blacklist_apps')).join('')||'<div class="muted">הרשימה ריקה</div>'}
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <input id="blackPkg" placeholder="שם חבילה, למשל com.instagram.android" style="flex:2">
+      <input id="blackLabel" placeholder="שם תצוגה" style="flex:1">
+      <button class="danger" onclick="addToList('blacklist_apps','blackPkg','blackLabel')">הוסף</button></div></div>
+  <div class="card"><button class="primary" style="width:100%;padding:14px" onclick="publishGlobal()">
+    🌍 פרסם רשימות לכל המכשירים</button></div>`;
+}
+function addToList(key,pkgId,labelId){
+  const pkg=$(pkgId).value.trim(), label=$(labelId).value.trim();
+  if(!pkg.includes('.')){ alert('הזן שם חבילה תקין'); return; }
+  const arr=listArr(key); if(!arr.includes(pkg)) arr.push(pkg);
+  const other=key==='whitelist_apps'?'blacklist_apps':'whitelist_apps';
+  studio[other]=listArr(other).filter(p=>p!==pkg);
+  if(label){ studio.list_labels=studio.list_labels||{}; studio.list_labels[pkg]=label; }
+  saveStudio(); logAudit('הוספה ל'+key+': '+pkg); renderAll();
+}
+function removeFromList(key,pkg){
+  studio[key]=listArr(key).filter(p=>p!==pkg);
+  saveStudio(); logAudit('הסרה מ'+key+': '+pkg); renderAll();
+}
+function renderQueue(){
+  $('mod-queue').innerHTML=`<div class="card"><h2>✉️ מוקד בקשות (${requests.length})</h2>
+  ${requests.map(r=>`<div class="card" style="margin:8px 0"><b>${esc(r.label)}</b>
+    <span class="muted">מאת ${esc(r.name||'')}</span><div>
+    <button class="good" onclick="approve('${r.id}',15)">אשר 15 דק׳</button>
+    <button class="good" onclick="approve('${r.id}',60)">אשר שעה</button>
+    <button class="good" onclick="approve('${r.id}',0)">אשר קבוע</button>
+    <button class="danger" onclick="deny('${r.id}')">דחה</button></div></div>`).join('')
+    ||'<div class="muted">אין בקשות ממתינות</div>'}</div>`;
+}
+function approve(id,minutes){ const r=requests.find(x=>x.id===id); if(!r)return;
+  const d=devices.find(x=>x.code===r.code);
+  publish(d,Object.assign(base(minutes>0?'temp_app':'set_app'),
+    minutes>0?{pkg:r.pkg,minutes}:{pkg:r.pkg,allow:true}));
+  requests=requests.filter(x=>x.id!==id); logAudit('אישור בקשה '+r.label); renderAll(); }
+function deny(id){ const r=requests.find(x=>x.id===id); if(!r)return;
+  const d=devices.find(x=>x.code===r.code);
+  publish(d,Object.assign(base('deny'),{req_id:r.id,label:r.label,approved:false}));
+  requests=requests.filter(x=>x.id!==id); logAudit('דחיית בקשה '+r.label); renderAll(); }
+
+function renderStudio(){
+  const c=studio;
+  $('mod-studio').innerHTML=`<div class="grid2"><div>
+  <div class="card"><h2>🎨 עיצוב ומיתוג</h2>
+    ${[['primary','צבע ראשי'],['success','צבע מוגן'],['bg','רקע'],['card','כרטיסים'],['ink','טקסט']]
+      .map(x=>`<div class="row"><label>${x[1]}</label>
+        <input type="color" value="${c[x[0]]}" oninput="studio.${x[0]}=this.value;saveStudio();preview()"></div>`).join('')}
+    <div class="row"><label style="flex:none">שם האפליקציה</label>
+      <input value="${esc(c.app_name)}" oninput="studio.app_name=this.value;saveStudio();preview()"></div>
+    <div class="row"><label style="flex:none">טקסט סטטוס</label>
+      <input value="${esc(c.status_text)}" oninput="studio.status_text=this.value;saveStudio();preview()"></div>
+    <div class="row"><label>גודל גופן</label>
+      <input type="range" min="0.8" max="1.4" step="0.05" value="${c.font_scale}"
+        oninput="studio.font_scale=parseFloat(this.value);saveStudio();preview()"></div>
+    <div class="row"><label>עיגול פינות</label>
+      <input type="range" min="0" max="32" step="2" value="${c.radius}"
+        oninput="studio.radius=parseInt(this.value);saveStudio();preview()"></div>
+  </div>
+  <div class="card"><h2>📄 עמודים מותאמים</h2><div id="pagesList"></div>
+    <button onclick="addPage()">➕ הוסף עמוד</button></div>
+  <div class="card"><button class="primary" style="width:100%;padding:14px" onclick="publishGlobal()">
+    🌍 פרסם שינויים לכל המכשירים</button>
+    <div class="muted">חל על מכשירים קיימים ועתידיים, בלי בחירת מכשיר.</div></div>
+  </div>
+  <div><div class="phone"><div class="screen" id="screen"></div></div></div></div>`;
+  renderPages(); preview();
+}
+function renderPages(){
+  $('pagesList').innerHTML=studio.pages.map((p,i)=>`
+   <div style="border:1px solid var(--border);border-radius:12px;padding:10px;margin:8px 0">
+    <div class="row"><input value="${esc(p.icon||'📄')}" style="flex:none;width:58px;text-align:center"
+      oninput="studio.pages[${i}].icon=this.value;saveStudio()">
+    <input value="${esc(p.title||'')}" placeholder="כותרת"
+      oninput="studio.pages[${i}].title=this.value;saveStudio()">
+    <button onclick="studio.pages.splice(${i},1);saveStudio();renderStudio()">🗑️</button></div>
+    <input value="${esc(p.body||'')}" placeholder="תוכן העמוד"
+      oninput="studio.pages[${i}].body=this.value;saveStudio()">
+   </div>`).join('')||'<div class="muted">אין עמודים</div>';
+}
+function addPage(){ studio.pages.push({icon:'📄',title:'',body:''}); saveStudio(); renderStudio(); }
+function preview(){ const c=studio,el=$('screen'); if(!el)return;
+  el.style.background=c.bg; el.style.color=c.ink;
+  el.innerHTML=`<div class="p-head" style="color:${c.primary}">🛡️ ${esc(c.app_name)}</div>
+   <div class="p-body">
+    <div class="p-card" style="background:${c.card};border-radius:${c.radius}px">
+      <div style="font-size:50px">🛡️</div>
+      <div style="font-weight:900;color:${c.success}">${esc(c.status_text)}</div>
+      <div class="muted">הגנה פעילה ✓</div></div>
+    <div class="p-btn" style="background:${c.primary}">🏪 לחנות הכשרה</div>
+    <div class="p-grid">${[['💬','וואטסאפ'],['🏦','לאומי'],['🏥','כללית'],['🧭','Waze'],['🚌','Moovit'],['📖','ספריא']]
+      .map(t=>`<div class="p-tile" style="background:${c.card};border-radius:${c.radius}px">
+        <div style="font-size:32px">${t[0]}</div>${t[1]}
+        <div style="color:${c.success};font-weight:700">פתוח ✓</div></div>`).join('')}</div>
+   </div>`; }
+function renderMsg(){
+  $('mod-msg').innerHTML=`<div class="card"><h2>📩 שליחת הודעה</h2>
+    <input id="msgTitle" placeholder="כותרת">
+    <textarea id="msgBody" placeholder="תוכן ההודעה" rows="3"></textarea>
+    <div class="row"><label>נמענים</label>
+      <select id="msgTo" style="flex:1"><option value="all">כל המכשירים</option>
+      ${devices.map(d=>`<option value="${d.code}">${esc(d.name||d.device||d.code)}</option>`).join('')}</select></div>
+    <button class="primary" onclick="sendMsg()">שלח הודעה</button>
+    <div class="muted">ההודעה מופיעה כהתראה ובמסך הסטטוס של המפוקח.</div></div>`;
+}
+function sendMsg(){ const msg=Object.assign(base('message'),
+    {title:$('msgTitle').value||'הודעה מהמפקח',body:$('msgBody').value});
+  if($('msgTo').value==='all') publishAll(msg);
+  else { const d=devices.find(x=>x.code===$('msgTo').value); if(d)publish(d,msg); }
+  logAudit('שליחת הודעה'); alert('ההודעה נשלחה ✓'); }
+function renderOta(){
+  $('mod-ota').innerHTML=`<div class="card"><h2>⬆️ עדכון תוכנה (OTA)</h2>
+    <input id="otaVer" placeholder="מספר גרסה חדש, למשל 1.4" value="${esc(studio.ota_version||'')}">
+    <input id="otaUrl" placeholder="קישור הורדה ל־APK" value="${esc(studio.ota_url||'')}">
+    <textarea id="otaNotes" placeholder="מה חדש בגרסה" rows="2">${esc(studio.ota_notes||'')}</textarea>
+    <label class="row"><span style="flex:1">עדכון חובה</span>
+      <input type="checkbox" id="otaForce" ${studio.ota_force?'checked':''}></label>
+    <button class="primary" onclick="publishOta()">פרסם עדכון לכל המכשירים</button>
+    <div class="muted">במכשירים תופיע כרטיסיית עדכון במסך הסטטוס עם כפתור הורדה.</div></div>`;
+}
+function publishOta(){ studio.ota_version=$('otaVer').value.trim();
+  studio.ota_url=$('otaUrl').value.trim(); studio.ota_notes=$('otaNotes').value;
+  studio.ota_force=$('otaForce').checked; saveStudio(); publishGlobal(); }
+function renderAudit(){
+  $('mod-audit').innerHTML=`<div class="card"><h2>🧾 יומן ביקורת</h2><div id="log">${
+    audit.map(a=>new Date(a.ts).toLocaleString('he-IL')+'  '+(a.who||'')+'  '+esc(a.action)).join('\n')
+    ||'אין פעולות עדיין'}</div></div>`;
+}
+if(sessionStorage.getItem('shmira_supervisor')){ $('login').style.display='none';
+  $('who').textContent='מחובר: '+sessionStorage.getItem('shmira_supervisor'); }
+showMod('dash');
+setInterval(renderAll,30000);
+</script>
+</body>
+</html>

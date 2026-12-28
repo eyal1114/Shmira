@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isMain() {
+      return request.auth != null && request.auth.token.email == 'eyalyagen123@gmail.com';
+    }
+    match /devices/{code} {
+      allow read, write: if isMain() || (request.auth != null && resource.data.email == request.auth.token.email);
+      allow create: if request.auth != null && request.resource.data.email == request.auth.token.email;
+    }
+    match /users/{uid} {
+      allow read, write: if isMain() || (request.auth != null && request.auth.uid == uid);
+    }
+    match /requests/{id} {
+      allow read, write: if isMain() || (request.auth != null && resource.data.email == request.auth.token.email);
+      allow create: if request.auth != null && request.resource.data.email == request.auth.token.email;
+    }
+    match /commands/{id} {
+      allow read, write: if isMain();
+      allow read: if request.auth != null && resource.data.email == request.auth.token.email;
+    }
+    match /config/{doc} {
+      allow read: if request.auth != null;
+      allow write: if isMain();
+    }
+  }
+}

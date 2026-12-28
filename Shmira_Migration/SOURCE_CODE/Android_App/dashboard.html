@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>שמירה — דשבורד מפקח</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;900&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
+<style>
+  *{box-sizing:border-box;font-family:'Heebo',sans-serif}
+  body{margin:0;background:#0f172a;color:#f1f5f9}
+  header{display:flex;align-items:center;gap:14px;padding:18px 28px;background:#1e293b;border-bottom:1px solid #334155;position:sticky;top:0;z-index:5}
+  header .logo{font-size:30px}
+  header h1{margin:0;font-size:24px}
+  header .sub{color:#94a3b8;font-size:14px}
+  #conn{margin-inline-start:auto;padding:6px 14px;border-radius:999px;background:#334155;font-size:14px}
+  #conn.ok{background:#065f46;color:#a7f3d0}
+  main{display:grid;grid-template-columns:360px 1fr;gap:20px;padding:22px 28px;max-width:1400px;margin:auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:18px;margin-bottom:18px}
+  .card h2{margin:0 0 12px;font-size:19px}
+  input{width:100%;padding:11px 13px;margin:5px 0;border-radius:10px;border:1px solid #334155;background:#0b1220;color:#f1f5f9;font-size:15px}
+  button{padding:11px 16px;border:0;border-radius:10px;background:#334155;color:#f1f5f9;font-size:15px;cursor:pointer;margin:4px 2px}
+  button.primary{background:#1d4ed8;color:#fff;font-weight:700;width:100%}
+  button:hover{filter:brightness(1.15)}
+  button.danger{background:#7f1d1d}
+  button.good{background:#065f46}
+  .device{border:1px solid #334155;border-radius:14px;padding:14px;margin:10px 0;cursor:pointer;background:#0f172a}
+  .device.sel{border-color:#1d4ed8;box-shadow:0 0 0 2px #1d4ed855}
+  .device .name{font-size:18px;font-weight:700}
+  .muted{color:#94a3b8;font-size:14px}
+  .ok{color:#34d399}.bad{color:#f87171}.warn{color:#fbbf24}
+  .badge{display:inline-block;background:#7f1d1d;color:#fecaca;border-radius:999px;padding:1px 9px;font-size:13px;margin-inline-start:6px}
+  .req{border:1px solid #334155;border-radius:12px;padding:12px;margin:8px 0;background:#0f172a}
+  .apps{max-height:460px;overflow:auto}
+  .app{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid #1e293b}
+  .app label{flex:1;cursor:pointer}
+  .app input{width:auto;transform:scale(1.3)}
+  #log{font-size:13px;color:#94a3b8;max-height:220px;overflow:auto;white-space:pre-wrap}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
+  .stat{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:16px;text-align:center}
+  .stat b{font-size:30px;display:block}
+  .actions button{margin:4px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🛡️</div>
+  <div><h1>שמירה — דשבורד מפקח</h1><div class="sub">ניהול כל המשתמשים והמכשירים מהמחשב</div></div>
+  <div id="conn">מתחבר לשרת…</div>
+</header>
+<main>
+  <section>
+    <div class="stats">
+      <div class="stat"><b id="stDevices">0</b>מכשירים</div>
+      <div class="stat"><b id="stOnline">0</b>מחוברים</div>
+      <div class="stat"><b id="stReq">0</b>בקשות</div>
+    </div>
+    <div class="card">
+      <h2>הוסף מכשיר מוגן</h2>
+      <input id="devName" placeholder="שם המשתמש המפוקח">
+      <input id="devPhone" placeholder="מספר טלפון">
+      <input id="devCode" placeholder="קוד חיבור מהמכשיר המוגן">
+      <button class="primary" onclick="addDevice()">חבר מכשיר</button>
+      <div class="muted">המכשיר יתווסף רק אם הוא באמת קיים ועונה, עם השם והטלפון מההרשמה שלו.</div>
+    </div>
+    <div class="card">
+      <h2>המכשירים שלי</h2>
+      <input id="search" placeholder="חיפוש לפי שם, טלפון או שם משתמש…" oninput="render()">
+      <div id="devices"></div>
+    </div>
+  </section>
+  <section id="detail">
+    <div class="card"><h2>בחר מכשיר מהרשימה</h2><div class="muted">לחיצה על מכשיר פותחת את כל אפשרויות הניהול שלו: סטטוס, בקשות אישור, אפליקציות ופעולות מרחוק.</div></div>
+    <div class="card"><h2>יומן</h2><div id="log"></div></div>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let devices=JSON.parse(localStorage.getItem('shmira_devices')||'[]');
+let selected=null, requests=[], appsByCode={}, logLines=[];
+const client=mqtt.connect('wss://broker.hivemq.com:8884/mqtt',{clientId:'shmira-dash-'+Math.random().toString(16).slice(2,10)});
+client.on('connect',()=>{ $('conn').textContent='מחובר לשרת ✓'; $('conn').className='ok';
+  devices.forEach(d=>subscribe(d)); log('הדשבורד מחובר'); render(); });
+client.on('offline',()=>{ $('conn').textContent='אין חיבור לשרת'; $('conn').className=''; });
+client.on('message',(topic,payload)=>{ try{ handle(topic,JSON.parse(payload.toString())); }catch(e){} });
+
+async function topicBase(code){
+  const norm=code.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('shmira:'+norm));
+  const hex=[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  return 'shmira1/'+hex.slice(0,36);
+}
+async function subscribe(d){ d.base=await topicBase(d.code); client.subscribe(d.base+'/up'); }
+function save(){ localStorage.setItem('shmira_devices',JSON.stringify(devices.map(({base,...d})=>d))); }
+function log(m){ logLines.unshift(new Date().toLocaleTimeString('he-IL')+'  '+m);
+  const el=$('log'); if(el) el.textContent=logLines.slice(0,60).join('\n'); }
+function base(type){ return {v:1,id:crypto.randomUUID(),from:'guardian',type,ts:Date.now()}; }
+async function publish(d,msg){ if(!d.base) await subscribe(d); client.publish(d.base+'/down',JSON.stringify(msg)); }
+
+async function addDevice(){
+  const code=$('devCode').value.trim(), name=$('devName').value.trim(), phone=$('devPhone').value.trim();
+  if(code.replace(/[^A-Za-z0-9]/g,'').length<12){ alert('הזן קוד חיבור מלא'); return; }
+  const d={code,name,phone,username:'',device:'',status:'',last:0};
+  await subscribe(d);
+  log('בודק שהמכשיר קיים…');
+  publish(d,base('ping')); publish(d,base('sync_request'));
+  const start=Date.now();
+  const iv=setInterval(()=>{
+    const found=devices.find(x=>x.code===code);
+    if(d.last>0){
+      clearInterval(iv);
+      if(!devices.find(x=>x.code===code)){ devices.push(d); }
+      save(); selected=code; log('המכשיר חובר ✓ '+(d.name||'')); render();
+      $('devCode').value=$('devName').value=$('devPhone').value='';
+    } else if(Date.now()-start>20000){
+      clearInterval(iv); alert('המכשיר לא נמצא ✗\nשום מכשיר לא ענה לקוד הזה, אז הוא לא נוסף.');
+      client.unsubscribe(d.base+'/up');
+    } else { publish(d,base('ping')); }
+  },2000);
+  pendingAdd=d;
+}
+let pendingAdd=null;
+
+function handle(topic,msg){
+  if(msg.from!=='protected') return;
+  let d=devices.find(x=>x.base && topic.startsWith(x.base));
+  if(!d && pendingAdd && pendingAdd.base && topic.startsWith(pendingAdd.base)) d=pendingAdd;
+  if(!d) return;
+  d.last=Date.now();
+  if(msg.owner) d.name=msg.owner;
+  if(msg.phone) d.phone=msg.phone;
+  if(msg.username) d.username=msg.username;
+  if(msg.device) d.device=msg.device;
+  if(msg.type==='status'||msg.type==='announce'){
+    d.status='הגנה '+(msg.protection?'פעילה':'כבויה')+' • נגישות '+(msg.accessibility?'פעילה':'כבויה');
+  }
+  if(msg.type==='ping'){ publish(d,base('pong')); }
+  if(msg.type==='request'){
+    if(!requests.find(r=>r.id===(msg.req_id||msg.id))){
+      requests.unshift({id:msg.req_id||msg.id,code:d.code,pkg:msg.pkg,label:msg.label,device:d.name||msg.device});
+      log('בקשת אישור: '+msg.label+' ('+(d.name||'')+')');
+    }
+  }
+  if(msg.type==='apps'){
+    if(msg.reset) appsByCode[d.code]=[];
+    appsByCode[d.code]=(appsByCode[d.code]||[]).concat(msg.apps||[]);
+  }
+  if(msg.type==='ack') log((msg.ok?'✓ ':'✗ ')+msg.text);
+  if(msg.type==='blocked') log('נחסם ניסיון פתיחה: '+msg.label);
+  if(msg.type==='installed_blocked') log('⚠ הותקנה אפליקציה מחוץ לחנות: '+msg.label);
+  save(); render();
+}
+
+function lastText(d){
+  if(!d.last) return '<span class="bad">עוד לא נראה</span>';
+  const mins=Math.floor((Date.now()-d.last)/60000);
+  if(mins<16) return '<span class="ok">מחובר ✓</span>';
+  return '<span class="warn">נראה לפני '+mins+' דקות</span>';
+}
+function render(){
+  $('stDevices').textContent=devices.length;
+  $('stOnline').textContent=devices.filter(d=>d.last&&Date.now()-d.last<16*60000).length;
+  $('stReq').textContent=requests.length;
+  const q=($('search').value||'').toLowerCase();
+  $('devices').innerHTML=devices
+    .filter(d=>!q||((d.name||'')+' '+(d.phone||'')+' '+(d.username||'')+' '+(d.device||'')).toLowerCase().includes(q))
+    .map(d=>{
+      const rq=requests.filter(r=>r.code===d.code).length;
+      return `<div class="device ${selected===d.code?'sel':''}" onclick="selectDevice('${d.code}')">
+        <div class="name">📱 ${esc(d.name||d.device||'מכשיר')}${rq?`<span class="badge">${rq} בקשות</span>`:''}</div>
+        <div class="muted">${d.username?'👤 '+esc(d.username)+' • ':''}${d.phone?'☎ '+esc(d.phone)+' • ':''}${esc(d.device||'')}</div>
+        <div>${lastText(d)} ${d.status?'<span class="muted">• '+esc(d.status)+'</span>':''}</div>
+      </div>`;}).join('')||'<div class="muted">אין מכשירים עדיין</div>';
+  renderDetail();
+  const el=$('log'); if(el) el.textContent=logLines.slice(0,60).join('\n');
+}
+function esc(s){ return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function selectDevice(code){ selected=code; render();
+  const d=devices.find(x=>x.code===code); if(d){ publish(d,base('ping')); publish(d,base('sync_request')); } }
+
+function renderDetail(){
+  const d=devices.find(x=>x.code===selected);
+  if(!d) return;
+  const rq=requests.filter(r=>r.code===d.code);
+  const apps=(appsByCode[d.code]||[]).slice().sort((a,b)=>a.l.localeCompare(b.l,'he'));
+  $('detail').innerHTML=`
+  <div class="card">
+    <h2>📱 ${esc(d.name||d.device||'מכשיר')}</h2>
+    <div class="muted">${d.username?'👤 '+esc(d.username)+' • ':''}${d.phone?'☎ '+esc(d.phone)+' • ':''}${esc(d.device||'')}</div>
+    <div style="margin:8px 0">${lastText(d)} ${d.status?'<span class="muted">• '+esc(d.status)+'</span>':''}</div>
+    <div class="actions">
+      <button onclick="checkConn()">בדוק חיבור עכשיו</button>
+      <button onclick="cmd('sync_request')">רענן אפליקציות ומצב</button>
+      <button class="good" onclick="cmd('temp_all',{minutes:15})">פתח הכול ל־15 דקות</button>
+      <button onclick="cmd('temp_all',{minutes:0})">בטל פתיחה זמנית</button>
+      <button onclick="cmd('protection',{on:true})">הדלק הגנה</button>
+      <button onclick="cmd('protection',{on:false})">כבה הגנה</button>
+      <button class="danger" onclick="cmd('lock')">נעל מכשיר</button>
+      <button class="danger" onclick="removeDevice()">הסר מכשיר</button>
+    </div>
+    <div style="margin-top:10px">
+      <input id="pin" placeholder="קוד ניהול חדש (4–8 ספרות)" style="width:240px;display:inline-block">
+      <button onclick="setPin()">קבע קוד ניהול</button>
+    </div>
+  </div>
+  <div class="card"><h2>בקשות אישור (${rq.length})</h2>
+    ${rq.map(r=>`<div class="req"><b>${esc(r.label)}</b>
+      <div>
+        <button class="good" onclick="approve('${r.id}',15)">אשר 15 דקות</button>
+        <button class="good" onclick="approve('${r.id}',60)">אשר שעה</button>
+        <button class="good" onclick="approve('${r.id}',0)">אשר קבוע</button>
+        <button class="danger" onclick="deny('${r.id}')">דחה</button>
+      </div></div>`).join('')||'<div class="muted">אין בקשות ממתינות</div>'}
+  </div>
+  <div class="card"><h2>אפליקציות (${apps.length})</h2>
+    <input id="appSearch" placeholder="חיפוש אפליקציה…" oninput="filterApps()">
+    <div class="apps" id="appsList">
+    ${apps.map(a=>`<div class="app" data-label="${esc(a.l.toLowerCase())}">
+      <input type="checkbox" ${a.a?'checked':''} onchange="setApp('${a.p}',this.checked)">
+      <label>${esc(a.l)}${a.b?' <span class="muted">(בסיסי — פתוח אוטומטית)</span>':''}</label>
+    </div>`).join('')||'<div class="muted">לחץ "רענן אפליקציות ומצב"</div>'}
+    </div>
+  </div>
+  <div class="card"><h2>יומן</h2><div id="log"></div></div>`;
+  const el=$('log'); if(el) el.textContent=logLines.slice(0,60).join('\n');
+}
+function cur(){ return devices.find(x=>x.code===selected); }
+function cmd(type,extra){ const d=cur(); if(d){ publish(d,Object.assign(base(type),extra||{})); log('נשלח: '+type); } }
+function setApp(pkg,allow){ cmd('set_app',{pkg,allow}); }
+function setPin(){ const pin=$('pin').value.trim(); if(pin.length<4){alert('קוד של לפחות 4 ספרות');return;} cmd('set_pin',{pin}); }
+function checkConn(){
+  const d=cur(); if(!d) return;
+  const start=Date.now(); publish(d,base('ping')); publish(d,base('sync_request'));
+  log('בודק חיבור…');
+  const iv=setInterval(()=>{
+    if(d.last>=start){ clearInterval(iv); alert('המכשיר מחובר ✓\n'+(d.status||'')); render(); }
+    else if(Date.now()-start>15000){ clearInterval(iv); alert('המכשיר לא ענה ✗'); render(); }
+    else publish(d,base('ping'));
+  },2000);
+}
+function approve(id,minutes){
+  const r=requests.find(x=>x.id===id); if(!r) return;
+  const d=devices.find(x=>x.code===r.code);
+  if(minutes>0) publish(d,Object.assign(base('temp_app'),{pkg:r.pkg,minutes}));
+  else publish(d,Object.assign(base('set_app'),{pkg:r.pkg,allow:true}));
+  requests=requests.filter(x=>x.id!==id); render();
+}
+function deny(id){
+  const r=requests.find(x=>x.id===id); if(!r) return;
+  const d=devices.find(x=>x.code===r.code);
+  publish(d,Object.assign(base('deny'),{req_id:r.id,label:r.label,approved:false}));
+  requests=requests.filter(x=>x.id!==id); render();
+}
+function removeDevice(){
+  if(!confirm('להסיר את המכשיר מהדשבורד?')) return;
+  devices=devices.filter(x=>x.code!==selected); selected=null; save(); render();
+  $('detail').innerHTML='<div class="card"><h2>בחר מכשיר מהרשימה</h2></div><div class="card"><h2>יומן</h2><div id="log"></div></div>';
+}
+function filterApps(){
+  const q=$('appSearch').value.toLowerCase();
+  document.querySelectorAll('#appsList .app').forEach(el=>{
+    el.style.display=el.dataset.label.includes(q)?'flex':'none'; });
+}
+setInterval(render,30000);
+render();
+</script>
+</body>
+</html>

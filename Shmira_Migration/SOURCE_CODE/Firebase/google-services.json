@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "166293964604",
+    "project_id": "shmira-936c9",
+    "storage_bucket": "shmira-936c9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:166293964604:android:452bbe93d3e5180c05c039",
+        "android_client_info": {
+          "package_name": "com.shmira.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "166293964604-u34t4e2oq42hi4c8ilqs7q6b3s5cdqu7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.shmira.app",
+            "certificate_hash": "8fee8f4f840df4cb2541819f93c357db11375ba8"
+          }
+        },
+        {
+          "client_id": "166293964604-7img721fof61s3jmebuo2evbld1ijjne.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDlUvQvIhq7NSRetnHvdNjMbW-pIWUj_nI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "166293964604-7img721fof61s3jmebuo2evbld1ijjne.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
