@@ -51,7 +51,7 @@ import java.util.Map;
 import java.util.Set;
 
 public class MainActivity extends Activity {
-    static final String VERSION = "4.19";
+    static final String VERSION = "4.28";
     // theme (light per spec, dark optional)
     private int BG, CARD, INK, MUTED, PRIMARY, SUCCESS, WARN, DANGER, INPUT_BG, BORDER;
     private Typeface fontRegular, fontBold;
@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private int calOffset = 0;
     private String deviceAppsView = "open";
     private boolean allRequests = false;
+    private String focusReqId = "";
     private boolean deviceDetail = false;
     private boolean showDevices = false;
     private String entryRole = "";       // chosen on entry screen, before registration
@@ -139,15 +140,28 @@ public class MainActivity extends Activity {
                         final String code = input.getText().toString().trim();
                         if (code.length() < 6) { toast("קוד קצר מדי"); return; }
                         showLoading("בודק קוד…");
-                        Invite.verify(code, new Invite.Callback() {
+                        Invite.verify(MainActivity.this, code, new Invite.Callback() {
                             public void done(final boolean ok, final JSONObject invite,
                                              final String message) {
                                 runOnUiThread(new Runnable() {
                                     public void run() {
+                                        hideLoading();
                                         if (!ok) { toast(message); askInviteCode(email); return; }
                                         String kind = invite.optString("kind");
+                                        String expected = Store.ROLE_GUARDIAN.equals(pendingGoogleRole)
+                                                ? "supervisor" : "user";
+                                        if (pendingGoogleRole.length() > 0
+                                                && !expected.equals(kind)) {
+                                            toast("supervisor".equals(kind)
+                                                ? "זה קוד מפקח, לא קוד משתמש מפוקח"
+                                                : "זה קוד משתמש, לא קוד מפקח");
+                                            askInviteCode(email); return;
+                                        }
                                         Invite.setActivated(MainActivity.this, kind,
                                                 invite.optString("main"));
+                                        Invite.setSubscription(MainActivity.this,
+                                                invite.optInt("days", 0));
+                                        Invite.redeem(MainActivity.this, code, invite);
                                         boolean supervisor = "supervisor".equals(kind);
                                         pendingGoogleRole = supervisor
                                                 ? Store.ROLE_GUARDIAN : Store.ROLE_PROTECTED;
@@ -161,18 +175,15 @@ public class MainActivity extends Activity {
                                                 }
                                             }
                                         }
-                                        Account.setAccount(MainActivity.this, email,
-                                                Fb.uid(MainActivity.this), false);
                                         forceEntry = false;
                                         Store.setRole(MainActivity.this, pendingGoogleRole);
                                         if (supervisor) {
                                             Store.setGuardianConnected(MainActivity.this, true);
-                                            Account.publishSync(MainActivity.this);
                                             toast("הופעלת כמפקח תחת המפקח הראשי ✓");
                                         } else {
                                             if (Store.code(MainActivity.this).length() == 0)
                                                 Store.setCode(MainActivity.this, Store.newCode());
-                                            Account.publishProtectedSync(MainActivity.this);
+                                            Invite.claimSession(MainActivity.this);
                                             toast("החשבון הופעל ✓");
                                         }
                                         GuardService.start(MainActivity.this);
@@ -225,7 +236,8 @@ public class MainActivity extends Activity {
                                         }
                                     }
                                 }
-                                Invite.consume(pendingInviteCode);
+                                Invite.redeem(MainActivity.this, pendingInviteCode,
+                                        pendingInvite);
                                 pendingInvite = null; pendingInviteCode = "";
                             }
                             if (!isMainEmail && !Invite.isActivated(MainActivity.this)) {
@@ -233,18 +245,15 @@ public class MainActivity extends Activity {
                                 return;
                             }
                             boolean guardian = Store.ROLE_GUARDIAN.equals(pendingGoogleRole);
-                            Account.setAccount(MainActivity.this, email, Fb.uid(MainActivity.this),
-                                isMainEmail && guardian);
                             forceEntry = false;
                             Store.setRole(MainActivity.this, pendingGoogleRole);
                             if (guardian) {
                                 Store.setGuardianConnected(MainActivity.this, true);
-                                Account.publishSync(MainActivity.this);
                             } else {
                                 if (Store.code(MainActivity.this).length() == 0) {
                                     Store.setCode(MainActivity.this, Store.newCode());
                                 }
-                                Account.publishProtectedSync(MainActivity.this);
+                                Invite.claimSession(MainActivity.this);
                             }
                             GuardService.start(MainActivity.this);
                             GuardService.announce(MainActivity.this);
@@ -299,6 +308,9 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
         Store.ensureDefaults(this);
         Store.migrateDevices(this);
+        // Legacy Account/MQTT credentials are gone: wipe any leftovers.
+        getSharedPreferences("shmira", MODE_PRIVATE).edit().remove("acc_user").remove("acc_pass")
+            .remove("acc_pending").apply();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
@@ -323,6 +335,7 @@ public class MainActivity extends Activity {
         else registerReceiver(receiver, filter);
         if (Store.role(this).length() > 0) {
             try { GuardService.start(this); } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
+            GuardService.pollFirestoreNow();
             Net.fetchGlobalConfig(this);
             if (Store.ROLE_GUARDIAN.equals(Store.role(this))) {
                 Invite.fetchRegistrations(this, new Invite.Callback() {
@@ -344,7 +357,35 @@ public class MainActivity extends Activity {
                 GuardService.announce(this);
             }
         }
+        handleRequestIntent(getIntent());
         buildUi();
+    }
+
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (handleRequestIntent(intent)) buildUi();
+    }
+
+    // Notification tap: open the specific approval request, not the home screen.
+    private boolean handleRequestIntent(Intent intent) {
+        if (intent == null) return false;
+        String reqId = intent.getStringExtra("open_request_id");
+        if (reqId == null || reqId.length() == 0) return false;
+        intent.removeExtra("open_request_id");
+        if (!Store.ROLE_GUARDIAN.equals(Store.role(this))) return false;
+        focusReqId = reqId;
+        allRequests = true;
+        deviceDetail = false;
+        currentTab = "requests";
+        boolean found = false;
+        JSONArray reqs = Store.requests(this);
+        for (int i = 0; i < reqs.length(); i++) {
+            JSONObject r = reqs.optJSONObject(i);
+            if (r != null && reqId.equals(r.optString("id"))) { found = true; break; }
+        }
+        if (!found) toast("הבקשה מההתראה כבר טופלה או לא נמצאה");
+        return true;
     }
 
     protected void onDestroy() {
@@ -354,6 +395,8 @@ public class MainActivity extends Activity {
 
     protected void onResume() {
         super.onResume();
+        // Automatic restore whenever Shmira is opened again.
+        GuardService.restoreProtection(this, "app_open");
         buildUi();
     }
 
@@ -364,11 +407,12 @@ public class MainActivity extends Activity {
             INPUT_BG = Color.parseColor("#0B1220"); BORDER = Color.parseColor("#334155");
         } else {
             BG = Color.parseColor("#F8FAFC"); CARD = Color.WHITE;
-            INK = Color.parseColor("#0F172A"); MUTED = Color.parseColor("#64748B");
+            INK = Color.parseColor("#0F172A"); MUTED = Color.parseColor("#475569");
             INPUT_BG = Color.parseColor("#EEF2F7"); BORDER = Color.parseColor("#E2E8F0");
         }
-        PRIMARY = Color.parseColor("#1D4ED8");
-        SUCCESS = Color.parseColor("#10B981");
+        boolean dark = Store.darkMode(this);
+        PRIMARY = Color.parseColor(dark ? "#93C5FD" : Registry.DESIGN_PRIMARY);
+        SUCCESS = Color.parseColor(dark ? "#34D399" : Registry.DESIGN_SUCCESS);
         try {
             org.json.JSONObject cfg = Store.config(this);
             if (cfg.optString("primary").length() > 0)
@@ -387,8 +431,8 @@ public class MainActivity extends Activity {
                 // editor dark toggle is applied via Store in config handler below
             }
         } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
-        WARN = Color.parseColor("#F59E0B");
-        DANGER = Color.parseColor("#EF4444");
+        WARN = Color.parseColor(dark ? "#FBBF24" : "#B45309");
+        DANGER = Color.parseColor(dark ? "#F87171" : "#B91C1C");
         try {
             getWindow().setStatusBarColor(BG);
             getWindow().setNavigationBarColor(CARD);
@@ -406,6 +450,18 @@ public class MainActivity extends Activity {
 
     // ---------------- UI helpers ----------------
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+    /** Brand logo (new icon) as an ImageView, size in dp. */
+    private ImageView logoView(int sizeDp) {
+        ImageView iv = new ImageView(this);
+        int id = getResources().getIdentifier("shmira_logo", "drawable", getPackageName());
+        if (id != 0) iv.setImageResource(id);
+        iv.setContentDescription("שמירה");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
+        lp.setMargins(0, 0, dp(8), 0);
+        iv.setLayoutParams(lp);
+        return iv;
+    }
 
     private GradientDrawable rounded(int color, int radius) {
         GradientDrawable d = new GradientDrawable();
@@ -454,7 +510,7 @@ public class MainActivity extends Activity {
         if (primary) {
             GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF00B4FF, 0xFF2456E6});
+                new int[]{0xFF0369A1, 0xFF1D4ED8});
             g.setCornerRadius(dp(18));
             b.setBackground(g);
         } else b.setBackground(rounded(INPUT_BG, 18));
@@ -463,7 +519,9 @@ public class MainActivity extends Activity {
         lp.topMargin = dp(7);
         b.setLayoutParams(lp);
         b.setPadding(dp(10), dp(8), dp(10), dp(8));
-        b.setMinHeight(dp(42));
+        b.setMinHeight(dp(48));
+        b.setMinWidth(dp(48));
+        b.setContentDescription(label);
         return b;
     }
 
@@ -477,6 +535,8 @@ public class MainActivity extends Activity {
         e.setTag(tag);
         e.setBackground(rounded(INPUT_BG, 10));
         e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        e.setMinHeight(dp(48));
+        e.setContentDescription(hint);
         if (numeric) e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         String saved = savedInputs.get(tag);
         e.setText(saved != null ? saved : (value == null ? "" : value));
@@ -533,7 +593,7 @@ public class MainActivity extends Activity {
         hideLoading();
         loadingDialog = new android.app.ProgressDialog(this);
         loadingDialog.setMessage(msg);
-        loadingDialog.setCancelable(false);
+        loadingDialog.setCancelable(true);
         loadingDialog.show();
     }
     private void hideLoading() {
@@ -564,15 +624,11 @@ public class MainActivity extends Activity {
             return;
         }
         if ((role.length() == 0 && Store.ROLE_GUARDIAN.equals(entryRole))
-                || (Store.ROLE_GUARDIAN.equals(role) && Account.user(this).length() == 0)) {
+                || (Store.ROLE_GUARDIAN.equals(role) && Fb.email(this).length() == 0)) {
             showEntry(accountCard());
             return;
         }
-        if (Store.ROLE_GUARDIAN.equals(role) && Account.pendingApproval(this)) {
-            showEntry(waitingCard());
-            return;
-        }
-        if (Store.ROLE_PROTECTED.equals(role) && Account.user(this).length() == 0) {
+        if (Store.ROLE_PROTECTED.equals(role) && Fb.email(this).length() == 0) {
             showEntry(protectedAccountCard());
             return;
         }
@@ -590,6 +646,7 @@ public class MainActivity extends Activity {
                 .replaceAll("\"last\":\\d+", "").replaceAll("\"seen\":\\d+", "");
             return dev + Store.requests(this).toString()
                 + Store.protectionOn(this) + Store.accessibilityOn(this)
+                + Store.deviceAdminOn(this)
                 + Store.tempAllUntil(this) + Store.configText(this, "ota_version", "");
         } catch (Exception e) { return ""; }
     }
@@ -603,6 +660,7 @@ public class MainActivity extends Activity {
         if (System.currentTimeMillis() - lastPullAt < 3000) return;
         lastPullAt = System.currentTimeMillis();
         toast("🔄 מרענן…");
+        GuardService.pollFirestoreNow();
         Net.fetchGlobalConfig(this);
         String role = Store.role(this);
         if (Store.ROLE_GUARDIAN.equals(role)) {
@@ -649,7 +707,8 @@ public class MainActivity extends Activity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(10), dp(16), dp(2));
-        TextView title = text("🛡 " + Store.configText(this, "app_name", "שמירה") + " " + VERSION, 22, PRIMARY, true);
+        header.addView(logoView(36));
+        TextView title = text(Store.configText(this, "app_name", "שמירה") + " " + VERSION, 22, PRIMARY, true);
         title.setSingleLine(true);
         header.addView(title);
         TextView sub = text(prot ? "  •  טלפון מוגן"
@@ -663,6 +722,12 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         TextView themeBtn = text(Store.darkMode(this) ? "☀️" : "🌙", 22, INK, true);
+        themeBtn.setContentDescription(Store.darkMode(this)
+                ? "מעבר למצב בהיר" : "מעבר למצב כהה");
+        themeBtn.setMinWidth(dp(48));
+        themeBtn.setMinHeight(dp(48));
+        themeBtn.setGravity(Gravity.CENTER);
+        themeBtn.setFocusable(true);
         themeBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 Store.setDarkMode(MainActivity.this, !Store.darkMode(MainActivity.this));
@@ -738,10 +803,21 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         if (prot && "browser".equals(currentTab)) content.setPadding(0, 0, 0, 0);
+        else if ("store".equals(currentTab) || "lists".equals(currentTab))
+            content.setPadding(dp(8), dp(2), dp(8), dp(16));
         else content.setPadding(dp(14), dp(2), dp(14), dp(16));
-        scroll.addView(content);
-        frame.addView(scroll, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        boolean browserTab = prot && "browser".equals(currentTab);
+        if (browserTab) {
+            // Browser gets the full remaining height directly: no nested
+            // ScrollView, toolbar always reachable at the bottom.
+            content.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            frame.addView(content);
+        } else {
+            scroll.addView(content);
+            frame.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
         root = content;
 
         if (prot) {
@@ -780,10 +856,10 @@ public class MainActivity extends Activity {
             }
         });
         rootFrame = frame;
-        currentScroll = scroll;
+        currentScroll = browserTab ? null : scroll;
         setContentView(frame);
         frame.requestApplyInsets();
-        if (savedScrollY > 0) {
+        if (!browserTab && savedScrollY > 0) {
             final int y = savedScrollY;
             scroll.post(new Runnable() {
                 public void run() { scroll.scrollTo(0, y); }
@@ -821,6 +897,9 @@ public class MainActivity extends Activity {
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             item.setPadding(dp(4), dp(6), dp(4), dp(4));
+            item.setMinimumHeight(dp(48));
+            item.setContentDescription(tab[2]);
+            item.setFocusable(true);
             if (selected) item.setBackground(rounded(INPUT_BG, 12));
             String label = tab[2];
             if (!prot && deviceDetail && "requests".equals(tab[0])) {
@@ -853,7 +932,7 @@ public class MainActivity extends Activity {
         if ("status".equals(currentTab) || "devices".equals(currentTab) || "requests".equals(currentTab)
                 || "pages".equals(currentTab)
                 || "notifications".equals(currentTab) || "lists".equals(currentTab)
-                || "settings".equals(currentTab)) return true;
+                || "settings".equals(currentTab) || "browser".equals(currentTab)) return true;
         return prot ? "store".equals(currentTab) : "apps".equals(currentTab);
     }
 
@@ -864,6 +943,7 @@ public class MainActivity extends Activity {
         }
         if (deviceDetail && "status".equals(currentTab)) {
             deviceDetail = false;
+            currentTab = "supervised";
             buildUi();
             return;
         }
@@ -883,7 +963,8 @@ public class MainActivity extends Activity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setPadding(dp(18), dp(28), dp(18), dp(30));
         scroll.addView(root);
-        root.addView(text("🛡 " + Store.configText(this, "app_name", "שמירה") + " " + VERSION, 34, PRIMARY, true));
+        root.addView(logoView(96));
+        root.addView(text(Store.configText(this, "app_name", "שמירה") + " " + VERSION, 34, PRIMARY, true));
         root.addView(text("טלפון מוגן, עם מפקח שאתה בוחר", 16, MUTED, false));
         root.addView(cardView);
         buildOtaCard(root);
@@ -956,30 +1037,10 @@ public class MainActivity extends Activity {
     private LinearLayout protectedAccountCard() {
         LinearLayout c = card();
         c.addView(text("משתמש מפוקח", 22, INK, true));
-        c.addView(text("כדי להיכנס תחת ההגנה, הזן קודם את קוד החיבור שקיבלת מהמפקח הראשי, ואז התחבר עם חשבון Google שלך. בלי מיילים ובלי סיסמאות.", 15, MUTED, false));
-        c.addView(input("קוד חיבור מהמפקח הראשי", "invite_code", "", false));
+        c.addView(text("קודם התחבר עם חשבון Google שלך. אחרי ההתחברות תזין את קוד החיבור שקיבלת מהמפקח הראשי, והוא ייבדק בשרת המאובטח ויישרף. בלי מיילים ובלי סיסמאות.", 15, MUTED, false));
         Button go = button("התחבר עם Google", true);
         go.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                final String code = inputValue("invite_code").trim();
-                if (Invite.isActivated(MainActivity.this)) { startGoogle(Store.ROLE_PROTECTED); return; }
-                if (code.length() < 6) { toast("הזן קוד חיבור מהמפקח הראשי"); return; }
-                showLoading("בודק קוד…");
-                Invite.verify(code, new Invite.Callback() {
-                    public void done(final boolean ok, final JSONObject invite, final String message) {
-                        runOnUiThread(new Runnable() {
-                            public void run() {
-                                if (!ok) { toast(message); return; }
-                                if (!"user".equals(invite.optString("kind"))) {
-                                    toast("זה קוד מפקח, לא קוד משתמש מפוקח"); return;
-                                }
-                                pendingInvite = invite; pendingInviteCode = code;
-                                startGoogle(Store.ROLE_PROTECTED);
-                            }
-                        });
-                    }
-                });
-            }
+            public void onClick(View v) { startGoogle(Store.ROLE_PROTECTED); }
         });
         c.addView(go);
         Button switchSide = button("🛡 אני מפקח", false);
@@ -994,31 +1055,10 @@ public class MainActivity extends Activity {
     private LinearLayout accountCard() {
         LinearLayout c = card();
         c.addView(text("חשבון מפקח", 22, INK, true));
-        c.addView(text("התחבר עם חשבון Google שלך. המפקח הראשי נכנס ישירות. מפקח תחתיי: הזן את הקוד שקיבלת מהמפקח הראשי לפני ההתחברות.", 15, MUTED, false));
-        c.addView(input("קוד מפקח מהמפקח הראשי (רק למפקח תחתיי)", "invite_code", "", false));
+        c.addView(text("קודם התחבר עם חשבון Google שלך. המפקח הראשי נכנס ישירות. מפקח תחתיי: אחרי ההתחברות תזין את הקוד שקיבלת מהמפקח הראשי, והוא ייבדק בשרת המאובטח ויישרף.", 15, MUTED, false));
         Button go = button("התחבר עם Google", true);
         go.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                final String code = inputValue("invite_code").trim();
-                if (code.length() == 0 || Invite.isActivated(MainActivity.this)) {
-                    startGoogle(Store.ROLE_GUARDIAN); return;
-                }
-                showLoading("בודק קוד…");
-                Invite.verify(code, new Invite.Callback() {
-                    public void done(final boolean ok, final JSONObject invite, final String message) {
-                        runOnUiThread(new Runnable() {
-                            public void run() {
-                                if (!ok) { toast(message); return; }
-                                if (!"supervisor".equals(invite.optString("kind"))) {
-                                    toast("זה קוד משתמש, לא קוד מפקח"); return;
-                                }
-                                pendingInvite = invite; pendingInviteCode = code;
-                                startGoogle(Store.ROLE_GUARDIAN);
-                            }
-                        });
-                    }
-                });
-            }
+            public void onClick(View v) { startGoogle(Store.ROLE_GUARDIAN); }
         });
         c.addView(go);
         Button switchSide = button("📱 אני מפוקח — זה הטלפון המוגן", false);
@@ -1030,55 +1070,89 @@ public class MainActivity extends Activity {
     }
 
 
-    private LinearLayout waitingCard() {
-        LinearLayout c = card();
-        c.addView(text("ממתין לאישור המפקח הראשי", 20, INK, true));
-        c.addView(text("החשבון " + Account.user(this) + " נרשם. המפקח הראשי ("
-            + Account.approvedBy(this) + ") צריך לאשר אותך אצלו בהגדרות הכלליות, "
-            + "ואז המכשירים שהוא שיתף יופיעו כאן.", 15, MUTED, false));
-        Button check = button("בדוק אם אושרתי", true);
-        check.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                toast("בודק…");
-                Account.checkApproval(MainActivity.this, new Account.Callback() {
-                    public void done(final boolean ok, final String message) {
-                        runOnUiThread(new Runnable() {
-                            public void run() {
-                                toast(message);
-                                if (ok) {
-                                    Store.setGuardianConnected(MainActivity.this, true);
-                                    GuardService.start(MainActivity.this);
-                                }
-                                buildUi();
-                            }
-                        });
-                    }
-                });
+    // ---------------- kosher store (protected main screen) ----------------
+    /** Verify downloaded OTA APK before the installer window opens:
+     *  sha256 must match ota.json, package must be ours, and the signing
+     *  certificate must match the installed app. Returns error or null. */
+    private String verifyUpdateApk(java.io.File apk) {
+        try {
+            String expected = Store.configText(this, "ota_sha256", "")
+                    .trim().toLowerCase();
+            if (expected.length() != 64)
+                return "חסר גיבוב SHA-256 לעדכון — אי אפשר לאמת אותו";
+            java.security.MessageDigest md =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            java.io.FileInputStream fis = new java.io.FileInputStream(apk);
+            byte[] buf = new byte[16384]; int n;
+            while ((n = fis.read(buf)) > 0) md.update(buf, 0, n);
+            fis.close();
+            StringBuilder sb = new StringBuilder();
+            for (byte b : md.digest()) sb.append(String.format("%02x", b));
+            if (!expected.equals(sb.toString()))
+                return "גיבוב הקובץ לא תואם — ההורדה פגומה או מזויפת";
+            // BOTH flags: getPackageArchiveInfo() returns signingInfo==null
+            // on several Android versions (28/29, 33) when only
+            // GET_SIGNING_CERTIFICATES is passed, so a valid update read as
+            // zero certs and was rejected. GET_SIGNATURES makes the archive
+            // signer readable; the cert is still compared below.
+            int flags = android.content.pm.PackageManager.GET_SIGNATURES
+                    | (android.os.Build.VERSION.SDK_INT >= 28
+                    ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                    : 0);
+            android.content.pm.PackageInfo archive = getPackageManager()
+                    .getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+            if (archive == null) return "הקובץ שהורד אינו APK תקין";
+            if (!getPackageName().equals(archive.packageName))
+                return "העדכון שייך לאפליקציה אחרת";
+            android.content.pm.PackageInfo installed = getPackageManager()
+                    .getPackageInfo(getPackageName(), flags);
+            java.util.Set<String> mine = signingDigests(installed);
+            java.util.Set<String> theirs = signingDigests(archive);
+            if (mine.isEmpty() || theirs.isEmpty() || !mine.equals(theirs)) {
+                android.util.Log.w("Shmira", "OTA sig mismatch mine="
+                        + mine.size() + " theirs=" + theirs.size());
+                return "חתימת העדכון לא תואמת לחתימת שמירה";
             }
-        });
-        c.addView(check);
-        Button logout = button("יציאה מהחשבון", false);
-        logout.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                Account.logout(MainActivity.this);
-                Fb.signOut(MainActivity.this);
-                try {
-                    GoogleSignIn.getClient(MainActivity.this,
-                        new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                            .requestEmail().build()).signOut();
-                } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
-                entryRole = Store.ROLE_GUARDIAN;
-                buildUi();
-            }
-        });
-        c.addView(logout);
-        return c;
+            return null;
+        } catch (Exception e) {
+            return "אימות העדכון נכשל: " + e.getMessage();
+        }
     }
 
-    // ---------------- kosher store (protected main screen) ----------------
+    private java.util.Set<String> signingDigests(
+            android.content.pm.PackageInfo info) throws Exception {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        // Union of every readable source, current signers only (not the
+        // certificate history, which can differ between installed/archive
+        // reads): signingInfo when populated, plus the legacy signatures
+        // field, which is how the archive signer is exposed on versions
+        // where signingInfo stays null for archive files.
+        java.util.List<android.content.pm.Signature> all =
+                new java.util.ArrayList<android.content.pm.Signature>();
+        if (android.os.Build.VERSION.SDK_INT >= 28
+                && info.signingInfo != null) {
+            android.content.pm.Signature[] cur =
+                    info.signingInfo.getApkContentsSigners();
+            if (cur == null || cur.length == 0)
+                cur = info.signingInfo.getSigningCertificateHistory();
+            if (cur != null) java.util.Collections.addAll(all, cur);
+        }
+        if (info.signatures != null)
+            java.util.Collections.addAll(all, info.signatures);
+        for (android.content.pm.Signature s : all) {
+            java.security.MessageDigest md =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            StringBuilder sb = new StringBuilder();
+            for (byte b : md.digest(s.toByteArray()))
+                sb.append(String.format("%02x", b));
+            out.add(sb.toString());
+        }
+        return out;
+    }
+
     /** Download the new APK inside the app and open the installer. */
     private void downloadAndInstallUpdate(final String url) {
-        Store.setUpdateInstallWindow(this, 5);
+        // Installer window opens only after sha256 + signature verify below.
         applyTheme();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1101,7 +1175,7 @@ public class MainActivity extends Activity {
         pctText.setGravity(Gravity.CENTER);
         box.addView(pctText);
         final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-            .setView(box).setCancelable(false).create();
+            .setView(box).setCancelable(true).create();
         if (dialog.getWindow() != null)
             dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
         dialog.show();
@@ -1140,11 +1214,18 @@ public class MainActivity extends Activity {
                         }
                     }
                     out.close(); in.close();
+                    final String verifyError = verifyUpdateApk(apk);
                     runOnUiThread(new Runnable() {
                         public void run() {
                             bar.setProgress(100);
                             pctText.setText("100% ✓");
                             dialog.dismiss();
+                            if (verifyError != null) {
+                                try { apk.delete(); } catch (Exception ignored) {}
+                                toast("⛔ העדכון נדחה: " + verifyError);
+                                return;
+                            }
+                            Store.setUpdateInstallWindow(MainActivity.this, 5);
                             try {
                                 android.net.Uri uri = UpdateProvider.uriFor(
                                     MainActivity.this, apk);
@@ -1263,6 +1344,7 @@ public class MainActivity extends Activity {
 
 
     // ---------- Kosher browser: whitelist-only WebView ----------
+    // BEGIN GENERATED SITES (data/registry.json)
     private static final String[] DEFAULT_SITES = {
         "jdn.co.il", "kore.co.il", "kikar.co.il", "bhol.co.il",
         "hm-news.co.il", "ch10.co.il", "emess.co.il", "prog.co.il",
@@ -1278,7 +1360,11 @@ public class MainActivity extends Activity {
         "dan.co.il", "kavim-t.com", "moovitapp.com", "maps.google.com",
         "duckduckgo.com"
     };
-    private static final String[] INFRA_SITES = {"fonts.googleapis.com", "fonts.gstatic.com", "cdnjs.cloudflare.com", "ajax.googleapis.com", "code.jquery.com", "challenges.cloudflare.com", "www.google.com", "www.gstatic.com"};
+    private static final String[] INFRA_SITES = {
+        "fonts.googleapis.com", "fonts.gstatic.com", "cdnjs.cloudflare.com", "ajax.googleapis.com",
+        "code.jquery.com", "challenges.cloudflare.com", "www.google.com", "www.gstatic.com"
+    };
+    // END GENERATED SITES
     private String lastBlockedSite = "";
     private static android.webkit.WebView keptWeb;
     private android.widget.ProgressBar browserProgress;
@@ -1287,10 +1373,16 @@ public class MainActivity extends Activity {
     private boolean siteAllowed(String url) {
         try {
             String host = new java.net.URL(url).getHost().toLowerCase();
-            org.json.JSONArray extra = Store.config(this).optJSONArray("allowed_sites");
-            if (extra != null) for (int i = 0; i < extra.length(); i++) {
-                String d = extra.optString(i).toLowerCase();
-                if (host.equals(d) || host.endsWith("." + d)) return true;
+            // Server lists from hosting/config.json (generated from the
+            // same registry): default_sites opens the site itself, not
+            // only sub-resources; allowed_sites is supervisor-approved.
+            for (String key : new String[]{"allowed_sites", "default_sites"}) {
+                org.json.JSONArray extra = Store.config(this).optJSONArray(key);
+                if (extra != null) for (int i = 0; i < extra.length(); i++) {
+                    String d = extra.optString(i).toLowerCase();
+                    if (d.length() > 0 && (host.equals(d) || host.endsWith("." + d)))
+                        return true;
+                }
             }
             for (String d : DEFAULT_SITES)
                 if (host.equals(d) || host.endsWith("." + d)) return true;
@@ -1301,7 +1393,7 @@ public class MainActivity extends Activity {
         LinearLayout c = card();
         c.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         clp.setMargins(0, 0, 0, 0);
         c.setLayoutParams(clp);
         final android.webkit.WebView web = keptWeb != null ? keptWeb
@@ -1330,6 +1422,8 @@ public class MainActivity extends Activity {
         web.getSettings().setDisplayZoomControls(false);
         final android.widget.EditText addr = input("חפש או הזן כתובת אתר", "browser_addr", "", false);
         addr.setSingleLine(true);
+        addr.setContentDescription("שורת כתובת וחיפוש בדפדפן הכשר");
+        web.setContentDescription("דפדפן כשר");
         web.setWebChromeClient(new android.webkit.WebChromeClient() {
             public void onProgressChanged(android.webkit.WebView view, int progress) {
                 if (browserProgress != null) {
@@ -1392,9 +1486,11 @@ public class MainActivity extends Activity {
             }
             public void onPageStarted(android.webkit.WebView view, String url,
                     android.graphics.Bitmap favicon) {
-                if (url != null && siteAllowed(url))
+                if (url != null && siteAllowed(url)) {
                     getSharedPreferences("shmira", MODE_PRIVATE).edit()
                         .putString("browser_last_url", url).apply();
+                    if (!url.contains("duckduckgo.com")) addr.setText(url);
+                }
             }
             public void onPageFinished(android.webkit.WebView view, String url) {
                 if (url != null) {
@@ -1409,7 +1505,11 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
         Button go = button("🔍", true);
+        go.setTextSize(18);
+        go.setPadding(0, 0, 0, 0);
         go.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 String t = addr.getText().toString().trim();
@@ -1430,18 +1530,33 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        bar.addView(addr, new LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        bar.addView(go);
+        go.setContentDescription("עבור לכתובת או חפש");
+        // Fixed, equal-height row: address field fills, search button is a
+        // compact 56x48dp square. No top margins (input()/button() add
+        // their own), so nothing is clipped or taller than its neighbour.
+        LinearLayout.LayoutParams addrLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        addrLp.setMargins(0, 0, 0, 0);
+        addr.setLayoutParams(addrLp);
+        addr.setPadding(dp(14), 0, dp(14), 0);
+        addr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(dp(56), dp(48));
+        goLp.setMargins(dp(6), 0, 0, 0);
+        bar.addView(addr, addrLp);
+        bar.addView(go, goLp);
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         String[] labels = {"🏠", "←", "→", "🔄", "⭐", "🔖", "📂", "🔍"};
+        String[] descs = {"דף הבית של הדפדפן", "אחורה", "קדימה", "רענון או עצירה",
+            "שמור סימנייה", "סימניות", "קטגוריות אתרים", "חיפוש"};
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             Button b = button(labels[i], false);
             b.setTextSize(20);
             b.setSingleLine(true);
+            b.setContentDescription(descs[idx]);
+            b.setMinHeight(dp(48));
+            b.setMinWidth(dp(48));
             b.setBackgroundColor(android.graphics.Color.TRANSPARENT);
             b.setPadding(0, dp(4), 0, dp(4));
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
@@ -1466,8 +1581,10 @@ public class MainActivity extends Activity {
             tools.addView(b, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
+        // Flexible height: WebView takes all space between the address
+        // bar and the fixed bottom toolbar (no fixed dp, no scrolling).
         web.setLayoutParams(new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(560)));
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         web.setOnTouchListener(new View.OnTouchListener() {
             public boolean onTouch(View v, android.view.MotionEvent e) {
                 v.getParent().requestDisallowInterceptTouchEvent(true);
@@ -1478,10 +1595,14 @@ public class MainActivity extends Activity {
             android.R.attr.progressBarStyleHorizontal);
         browserProgress.setMax(100);
         browserProgress.setVisibility(View.GONE);
+        c.addView(bar);
         c.addView(browserProgress, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
         c.addView(web);
-        c.addView(tools);
+        tools.setBackgroundColor(CARD);
+        c.addView(tools, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(c);
         if (web.getUrl() == null) {
             String lastUrl = getSharedPreferences("shmira", MODE_PRIVATE)
@@ -1544,6 +1665,7 @@ public class MainActivity extends Activity {
             .show();
     }
 
+    // BEGIN GENERATED SITE CATEGORIES (data/registry.json)
     private static final String[][] SITE_CATEGORIES = {
         {"📰 חדשות וקהילה חרדית", "jdn.co.il|חדשות JDN", "kore.co.il|כל רגע", "kikar.co.il|כיכר השבת", "bhol.co.il|בחדרי חרדים", "hm-news.co.il|המחדש", "ch10.co.il|חרדים10", "emess.co.il|אמס / קול חי", "prog.co.il|פרוג", "safeportal.co.il|פורטל בטוח"},
         {"📖 תורה ויהדות", "hamichlol.org.il|המכלול", "sefaria.org.il|ספריא", "din.org.il|דין — שאל את הרב", "yeshiva.org.il|ישיבה", "kolhalashon.com|קול הלשון", "hidabroot.org|הידברות", "beinenu.com|בינינו", "chabadpedia.co.il|חב״דפדיה"},
@@ -1552,6 +1674,7 @@ public class MainActivity extends Activity {
         {"🏦 בנקים ופיננסים", "leumi.co.il|לאומי", "bankhapoalim.co.il|הפועלים", "discountbank.co.il|דיסקונט", "mizrahi-tefahot.co.il|מזרחי טפחות", "mercantile.co.il|מרכנתיל", "fibi.co.il|הבינלאומי", "bank-yahav.co.il|יהב", "pagi.co.il|פאגי"},
         {"🚌 תחבורה וניווט", "rail.co.il|רכבת ישראל", "egged.co.il|אגד", "dan.co.il|דן", "kavim-t.com|קווים", "moovitapp.com|מוביט", "maps.google.com|מפות גוגל"}
     };
+    // END GENERATED SITE CATEGORIES
     private void showSiteCategories(final android.webkit.WebView web) {
         String[] cats = new String[SITE_CATEGORIES.length + 1];
         for (int i = 0; i < SITE_CATEGORIES.length; i++) cats[i] = SITE_CATEGORIES[i][0];
@@ -1715,18 +1838,31 @@ public class MainActivity extends Activity {
                     boolean ok = mine.length() > 0 && mine.equals(entered);
                     try {
                         JSONObject o = new JSONObject();
+                        String reqId = java.util.UUID.randomUUID().toString();
+                        o.put("id", reqId);
                         o.put("type", "request");
-                        o.put("req_id", System.currentTimeMillis());
+                        o.put("req_id", reqId);
                         o.put("pkg", "site:" + site);
                         o.put("label", "אישור אתר: " + site);
                         o.put("code_entered", entered);
-                        o.put("code_ok", ok);
+                        o.put("entered_code", entered);
                         o.put("name", Store.myName(MainActivity.this));
+                        o.put("owner", Store.myName(MainActivity.this));
+                        o.put("device", Store.deviceName(MainActivity.this));
+                        o.put("phone", Store.myPhone(MainActivity.this));
+                        o.put("username", Fb.email(MainActivity.this));
                         o.put("reason", reasonIn.getText().toString().trim());
                         o.put("status", "pending");
                         o.put("ts", System.currentTimeMillis());
                         o.put("from", Store.ROLE_PROTECTED);
                         Net.publish(MainActivity.this, o);
+                        // Stage 1: mirror to Firestore like app requests.
+                        try {
+                            JSONObject r = new JSONObject(o.toString());
+                            r.put("email", Fb.email(MainActivity.this));
+                            r.put("device_code", Store.code(MainActivity.this));
+                            Fs.writeDoc(MainActivity.this, "requests", reqId, r);
+                        } catch (Exception ignored) {}
                         toast("הבקשה נשלחה למנהל וממתינה לאישור ✉️");
                     } catch (Exception ignored) { toast("שליחה נכשלה"); }
                 }
@@ -1734,20 +1870,251 @@ public class MainActivity extends Activity {
             .setNegativeButton("ביטול", null)
             .show();
     }
-    private void buildStore(LinearLayout container) {
-        container.addView(text("אפליקציות מאושרות בלבד. לחיצה על אפליקציה פותחת את Google Play "
-            + "ישר לעמוד ההתקנה שלה — ואם יוצאים מהעמוד הזה, Google Play נסגר וננעל מיד "
-            + "וחוזרים לכאן.", 14, MUTED, false));
 
-        final EditText search = input("🔍 חיפוש בחנות…", "search_store", "", false);
-        container.addView(search);
-
-        final java.util.List<View> headers = new java.util.ArrayList<View>();
-        final java.util.List<LinearLayout> rows = new java.util.ArrayList<LinearLayout>();
-
-        String currentCategory = "";
+    // ---- store layout helpers (30.12.2026): dense grid, category jump,
+    // quick-access favorites, long-press menu. Layout only. ----
+    private int storeColumns() {
+        float w = getResources().getDisplayMetrics().widthPixels
+            / getResources().getDisplayMetrics().density;
+        return w < 340 ? 3 : 4;
+    }
+    private java.util.Set<String> storeFavorites() {
+        return new java.util.HashSet<String>(getSharedPreferences("shmira", MODE_PRIVATE)
+            .getStringSet("store_favorites", new java.util.HashSet<String>()));
+    }
+    private boolean isStoreFavorite(String pkg) { return storeFavorites().contains(pkg); }
+    private void toggleStoreFavorite(Catalog.Item item) {
+        java.util.Set<String> fav = storeFavorites();
+        if (fav.contains(item.pkg)) {
+            fav.remove(item.pkg);
+            toast("הוסר מהגישה המהירה");
+        } else {
+            if (fav.size() >= 8) { toast("הגישה המהירה מלאה (8) — הסר קודם אחת"); return; }
+            fav.add(item.pkg);
+            toast("נוסף לגישה המהירה ⭐");
+        }
+        getSharedPreferences("shmira", MODE_PRIVATE).edit()
+            .putStringSet("store_favorites", fav).apply();
+        buildUi();
+    }
+    private android.graphics.drawable.Drawable tileBackground() {
+        GradientDrawable normal = rounded(CARD, 14);
+        normal.setStroke(dp(1), BORDER);
+        GradientDrawable pressed = rounded(INPUT_BG, 14);
+        pressed.setStroke(dp(1), PRIMARY);
+        android.graphics.drawable.StateListDrawable st =
+            new android.graphics.drawable.StateListDrawable();
+        st.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        st.addState(new int[]{}, normal);
+        return st;
+    }
+    private void scrollToStoreHeader(final View h) {
+        if (h == null || currentScroll == null) return;
+        currentScroll.postDelayed(new Runnable() {
+            public void run() {
+                if (currentScroll != null)
+                    currentScroll.smoothScrollTo(0, Math.max(0, h.getTop() - dp(6)));
+            }
+        }, 70);
+    }
+    /** Horizontal category chips; tapping a chip jumps straight to that
+     *  category header in the grid below. */
+    private View categoryChipBar(java.util.List<String> cats,
+            final java.util.Map<String, View> headersByCat, final EditText search) {
+        android.widget.HorizontalScrollView hsv =
+            new android.widget.HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        bar.setPadding(dp(2), dp(6), dp(2), dp(2));
+        final java.util.List<TextView> chips = new java.util.ArrayList<TextView>();
+        java.util.List<String> all = new java.util.ArrayList<String>();
+        all.add("הכל");
+        all.addAll(cats);
+        for (final String cat : all) {
+            final TextView chip = text(cat, 14, INK, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setSingleLine(true);
+            chip.setMinHeight(dp(48));
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+            chip.setBackground(rounded(INPUT_BG, 999));
+            chip.setContentDescription("קפוץ לקטגוריה " + cat);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    for (TextView c : chips) {
+                        c.setBackground(rounded(INPUT_BG, 999));
+                        c.setTextColor(INK);
+                    }
+                    chip.setBackground(rounded(PRIMARY, 999));
+                    chip.setTextColor(android.graphics.Color.WHITE);
+                    if (search != null && search.getText().length() > 0)
+                        search.setText("");
+                    if ("הכל".equals(cat)) {
+                        if (currentScroll != null)
+                            currentScroll.postDelayed(new Runnable() {
+                                public void run() {
+                                    if (currentScroll != null)
+                                        currentScroll.smoothScrollTo(0, 0);
+                                }
+                            }, 70);
+                    } else {
+                        scrollToStoreHeader(headersByCat.get(cat));
+                    }
+                }
+            });
+            chips.add(chip);
+            bar.addView(chip);
+        }
+        hsv.addView(bar);
+        return hsv;
+    }
+    private void addTileRows(LinearLayout container,
+            java.util.List<Catalog.Item> list, String tag, boolean guardian,
+            java.util.List<LinearLayout> rows) {
+        int cols = storeColumns();
         LinearLayout row = null;
         int inRow = 0;
+        for (Catalog.Item item : list) {
+            if (row == null || inRow == cols) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                row.setTag(tag);
+                container.addView(row);
+                rows.add(row);
+                inRow = 0;
+            }
+            row.addView(guardian ? guardianStoreTile(item) : storeTile(item));
+            inRow++;
+        }
+        if (row != null) while (row.getChildCount() < cols) {
+            View spacer = new View(this);
+            spacer.setTag("spacer");
+            LinearLayout.LayoutParams slp =
+                new LinearLayout.LayoutParams(0, 1, 1f);
+            slp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            row.addView(spacer, slp);
+        }
+    }
+    /** Quick-access favorites first, then every category with its header. */
+    private void addStoreGrid(LinearLayout container,
+            java.util.List<Catalog.Item> items, boolean guardian,
+            java.util.List<View> headers, java.util.List<LinearLayout> rows,
+            java.util.Map<String, View> headersByCat) {
+        java.util.Set<String> fav = storeFavorites();
+        java.util.List<Catalog.Item> favItems = new java.util.ArrayList<Catalog.Item>();
+        for (Catalog.Item it : items)
+            if (fav.contains(it.pkg) && favItems.size() < 8) favItems.add(it);
+        if (!favItems.isEmpty()) {
+            TextView h = text("⭐ גישה מהירה", 16, SUCCESS, true);
+            h.setPadding(0, dp(10), 0, dp(2));
+            h.setTag("⭐ גישה מהירה");
+            container.addView(h);
+            headers.add(h);
+            headersByCat.put("⭐ גישה מהירה", h);
+            addTileRows(container, favItems, "⭐ גישה מהירה", guardian, rows);
+        } else {
+            TextView hint = text("⭐ לחיצה ארוכה על אפליקציה — הוספה לגישה מהירה",
+                13, MUTED, false);
+            hint.setPadding(0, dp(8), 0, 0);
+            container.addView(hint);
+        }
+        java.util.Map<String, java.util.List<Catalog.Item>> byCat =
+            new java.util.LinkedHashMap<String, java.util.List<Catalog.Item>>();
+        for (Catalog.Item it : items) {
+            java.util.List<Catalog.Item> l = byCat.get(it.category);
+            if (l == null) { l = new java.util.ArrayList<Catalog.Item>(); byCat.put(it.category, l); }
+            l.add(it);
+        }
+        for (java.util.Map.Entry<String, java.util.List<Catalog.Item>> e : byCat.entrySet()) {
+            TextView h = text(e.getKey() + " (" + e.getValue().size() + ")", 16, SUCCESS, true);
+            h.setPadding(0, dp(14), 0, dp(2));
+            h.setTag(e.getKey());
+            container.addView(h);
+            headers.add(h);
+            headersByCat.put(e.getKey(), h);
+            addTileRows(container, e.getValue(), e.getKey(), guardian, rows);
+        }
+    }
+    private java.util.List<String> storeCategories(java.util.List<Catalog.Item> items) {
+        java.util.List<String> cats = new java.util.ArrayList<String>();
+        java.util.Set<String> fav = storeFavorites();
+        boolean hasFav = false;
+        for (Catalog.Item it : items) {
+            if (fav.contains(it.pkg)) hasFav = true;
+            if (!cats.contains(it.category)) cats.add(it.category);
+        }
+        if (hasFav) cats.add(0, "⭐ גישה מהירה");
+        return cats;
+    }
+    private void attachStoreSearch(EditText search,
+            final java.util.List<View> headers,
+            final java.util.List<LinearLayout> rows, final TextView emptyView) {
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence cs, int a, int b, int c) {}
+            public void onTextChanged(CharSequence cs, int a, int b, int c) {
+                String q = cs.toString().trim().toLowerCase();
+                boolean anyRow = false;
+                for (LinearLayout r : rows) {
+                    boolean any = false;
+                    for (int i = 0; i < r.getChildCount(); i++) {
+                        View tile = r.getChildAt(i);
+                        Object tag = tile.getTag();
+                        if ("spacer".equals(tag)) { tile.setVisibility(View.VISIBLE); continue; }
+                        boolean match = q.length() == 0
+                            || (tag != null && tag.toString().toLowerCase().contains(q));
+                        tile.setVisibility(match ? View.VISIBLE : View.GONE);
+                        if (match) any = true;
+                    }
+                    r.setVisibility(any ? View.VISIBLE : View.GONE);
+                    if (any) anyRow = true;
+                }
+                for (View h : headers) {
+                    boolean any = false;
+                    for (LinearLayout r : rows) {
+                        if (h.getTag().equals(r.getTag())
+                                && r.getVisibility() == View.VISIBLE) { any = true; break; }
+                    }
+                    h.setVisibility(any ? View.VISIBLE : View.GONE);
+                }
+                if (emptyView != null)
+                    emptyView.setVisibility(q.length() > 0 && !anyRow
+                        ? View.VISIBLE : View.GONE);
+            }
+            public void afterTextChanged(Editable e) {}
+        });
+        // Re-apply a restored search text after a rebuild (e.g. favorite toggle).
+        if (search.getText().length() > 0) search.setText(search.getText());
+    }
+    private void openPlayPage(Catalog.Item item) {
+        try {
+            Intent market = new Intent(Intent.ACTION_VIEW,
+                Uri.parse("market://details?id=" + item.pkg));
+            market.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(market);
+        } catch (Exception e) {
+            try {
+                Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "https://play.google.com/store/apps/details?id=" + item.pkg));
+                web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(web);
+            } catch (Exception e2) { toast("Google Play לא נמצא במכשיר הזה"); }
+        }
+    }
+
+    private void buildStore(LinearLayout container) {
+        container.addView(text("🏪 האפליקציות שלי", 20, INK, true));
+        container.addView(text("אפליקציות מאושרות בלבד. לחיצה פותחת או מתקינה דרך "
+            + "Google Play בעמוד שלה בלבד.", 13, MUTED, false));
+        final EditText search = input("🔍 חיפוש בחנות…", "search_store", "", false);
+        container.addView(search);
         java.util.List<Catalog.Item> storeItems =
             new java.util.ArrayList<Catalog.Item>(Catalog.all(this));
         org.json.JSONArray white = Store.config(this).optJSONArray("whitelist_apps");
@@ -1763,65 +2130,19 @@ public class MainActivity extends Activity {
                         "אושר לכולם", pkg, "🌍"));
             }
         }
-        for (final Catalog.Item item : storeItems) {
-            if (!item.category.equals(currentCategory)) {
-                currentCategory = item.category;
-                TextView cat = text(currentCategory, 19, SUCCESS, true);
-                cat.setPadding(0, dp(20), 0, dp(4));
-                cat.setTag(item.category);
-                container.addView(cat);
-                headers.add(cat);
-                row = null; inRow = 0;
-            }
-            if (row == null || inRow == 3) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                row.setTag(item.category);
-                container.addView(row);
-                rows.add(row);
-                inRow = 0;
-            }
-            row.addView(storeTile(item));
-            inRow++;
-        }
-        // pad last row of each category visually with spacers
-        for (LinearLayout r : rows) {
-            while (r.getChildCount() < 3) {
-                View spacer = new View(this);
-                spacer.setTag("spacer");
-                r.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-            }
-        }
-
-        search.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence cs, int a, int b, int c) {}
-            public void onTextChanged(CharSequence cs, int a, int b, int c) {
-                String q = cs.toString().trim().toLowerCase();
-                for (LinearLayout r : rows) {
-                    boolean any = false;
-                    for (int i = 0; i < r.getChildCount(); i++) {
-                        View tile = r.getChildAt(i);
-                        Object tag = tile.getTag();
-                        if ("spacer".equals(tag)) { tile.setVisibility(View.VISIBLE); continue; }
-                        boolean match = q.length() == 0
-                            || (tag != null && tag.toString().toLowerCase().contains(q));
-                        tile.setVisibility(match ? View.VISIBLE : View.GONE);
-                        if (match) any = true;
-                    }
-                    r.setVisibility(any ? View.VISIBLE : View.GONE);
-                }
-                for (View h : headers) {
-                    boolean any = false;
-                    for (LinearLayout r : rows) {
-                        if (h.getTag().equals(r.getTag())
-                                && r.getVisibility() == View.VISIBLE) { any = true; break; }
-                    }
-                    h.setVisibility(any ? View.VISIBLE : View.GONE);
-                }
-            }
-            public void afterTextChanged(Editable e) {}
-        });
+        sortStoreItems(storeItems);
+        final java.util.List<View> headers = new java.util.ArrayList<View>();
+        final java.util.List<LinearLayout> rows = new java.util.ArrayList<LinearLayout>();
+        final java.util.Map<String, View> headersByCat =
+            new java.util.HashMap<String, View>();
+        container.addView(categoryChipBar(storeCategories(storeItems), headersByCat, search));
+        addStoreGrid(container, storeItems, false, headers, rows, headersByCat);
+        TextView empty = text("לא נמצאו אפליקציות בחיפוש הזה", 14, MUTED, false);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, dp(18), 0, dp(18));
+        empty.setVisibility(View.GONE);
+        container.addView(empty);
+        attachStoreSearch(search, headers, rows, empty);
     }
 
     private View storeTile(final Catalog.Item item) {
@@ -1832,18 +2153,18 @@ public class MainActivity extends Activity {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        GradientDrawable tileBg = rounded(CARD, 16);
-        tileBg.setStroke(dp(1), BORDER);
-        tile.setBackground(tileBg);
-        tile.setPadding(dp(8), dp(14), dp(8), dp(12));
+        tile.setBackground(tileBackground());
+        tile.setPadding(dp(4), dp(8), dp(4), dp(6));
+        tile.setMinimumHeight(dp(112));
+        tile.setFocusable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
         tile.setLayoutParams(lp);
         tile.setTag(item.name + " " + item.desc + " " + item.category);
 
         ImageView icon = new ImageView(this);
-        int iconSize = dp(62);
+        int iconSize = dp(48);
         icon.setLayoutParams(new LinearLayout.LayoutParams(iconSize, iconSize));
         boolean iconSet = false;
         if (installed) {
@@ -1858,60 +2179,87 @@ public class MainActivity extends Activity {
             if (resId != 0) { icon.setImageResource(resId); iconSet = true; }
         }
         if (iconSet) tile.addView(icon);
-        else tile.addView(text(item.icon, 44, INK, false));
+        else tile.addView(text(item.icon, 34, INK, false));
 
-        TextView name = text(item.name, 15, INK, true);
+        TextView name = text(item.name, 13, INK, true);
         name.setGravity(Gravity.CENTER);
         name.setMaxLines(2);
-        name.setPadding(0, dp(8), 0, 0);
+        name.setMinLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setPadding(0, dp(5), 0, 0);
         tile.addView(name);
 
         String status;
         int statusColor;
         boolean needsInstallApproval = !installed && Store.protectionOn(this)
             && !Store.isAllowed(this, item.pkg) && !Store.basicAllowed(item.pkg);
-        if (needsInstallApproval) { status = "בקש אישור התקנה"; statusColor = WARN; }
+        if (needsInstallApproval) { status = "בקש אישור"; statusColor = WARN; }
         else if (!installed && !guardianBlocked) { status = "⬇ התקן"; statusColor = SUCCESS; }
         else if (installed && Store.basicAllowed(item.pkg) && !guardianBlocked) {
-            status = "פתוח ✓ בסיסי"; statusColor = SUCCESS;
+            status = "פתוח ✓"; statusColor = SUCCESS;
         }
         else if (installed && allowed) { status = "פתח"; statusColor = MUTED; }
         else { status = "בקש אישור"; statusColor = WARN; }
-        TextView st = text(status, 14, statusColor, true);
+        if (isStoreFavorite(item.pkg)) status = "⭐ " + status;
+        TextView st = text(status, 11, statusColor, true);
         st.setGravity(Gravity.CENTER);
-        st.setPadding(0, dp(4), 0, 0);
+        st.setSingleLine(true);
+        st.setPadding(0, dp(2), 0, 0);
+        tile.setContentDescription(item.name + ", " + status);
         tile.addView(st);
 
         tile.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                if (!Store.isInstalled(MainActivity.this, item.pkg)
-                        && Store.protectionOn(MainActivity.this)
-                        && !Store.isAllowed(MainActivity.this, item.pkg)
-                        && !Store.basicAllowed(item.pkg)) {
-                    promptRequestCode(new CodeCallback() {
-                        public void run(String code) {
-                            GuardService.sendRequest(MainActivity.this, item.pkg,
-                                "התקנה מהחנות: " + item.name, code);
-                            toast("נשלחה בקשת אישור התקנה למפקח");
-                        }
-                    });
-                } else if (!Store.isInstalled(MainActivity.this, item.pkg)
-                        && !Store.guardianBlocked(MainActivity.this, item.pkg)) {
-                    installFromStore(item);
-                } else if (Store.isInstalled(MainActivity.this, item.pkg)
-                        && Store.canOpen(MainActivity.this, item.pkg)) {
-                    openApp(item);
-                } else {
-                    promptRequestCode(new CodeCallback() {
-                        public void run(String code) {
-                            GuardService.sendRequest(MainActivity.this, item.pkg, item.name, code);
-                            toast("הבקשה נשלחה למפקח");
-                        }
-                    });
-                }
+            public void onClick(View v) { storeTileClick(item); }
+        });
+        tile.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                final java.util.List<String> opts = new java.util.ArrayList<String>();
+                opts.add(Store.isInstalled(MainActivity.this, item.pkg)
+                    && Store.canOpen(MainActivity.this, item.pkg) ? "פתח" : "פתח / התקן / בקש אישור");
+                opts.add(isStoreFavorite(item.pkg)
+                    ? "הסר מהגישה המהירה" : "⭐ הוסף לגישה מהירה");
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(item.name)
+                    .setItems(opts.toArray(new String[0]),
+                        new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                if (w == 0) storeTileClick(item);
+                                else toggleStoreFavorite(item);
+                            }
+                        })
+                    .show();
+                return true;
             }
         });
         return tile;
+    }
+
+    private void storeTileClick(final Catalog.Item item) {
+        if (!Store.isInstalled(this, item.pkg)
+                && Store.protectionOn(this)
+                && !Store.isAllowed(this, item.pkg)
+                && !Store.basicAllowed(item.pkg)) {
+            promptRequestCode(new CodeCallback() {
+                public void run(String code) {
+                    GuardService.sendRequest(MainActivity.this, item.pkg,
+                        "התקנה מהחנות: " + item.name, code);
+                    toast("נשלחה בקשת אישור התקנה למפקח");
+                }
+            });
+        } else if (!Store.isInstalled(this, item.pkg)
+                && !Store.guardianBlocked(this, item.pkg)) {
+            installFromStore(item);
+        } else if (Store.isInstalled(this, item.pkg)
+                && Store.canOpen(this, item.pkg)) {
+            openApp(item);
+        } else {
+            promptRequestCode(new CodeCallback() {
+                public void run(String code) {
+                    GuardService.sendRequest(MainActivity.this, item.pkg, item.name, code);
+                    toast("הבקשה נשלחה למפקח");
+                }
+            });
+        }
     }
 
     private void openApp(Catalog.Item item) {
@@ -1985,6 +2333,15 @@ public class MainActivity extends Activity {
         return "נראה לפני " + (mins / 60) + " שעות";
     }
 
+    /** The no-Google test user cannot talk to Firestore, so it must never
+     *  be shown as "not answering" — it is a local test device. */
+    private boolean isTestDevice(JSONObject d) {
+        if (d == null) return false;
+        String hay = (d.optString("name") + " " + d.optString("username")
+            + " " + d.optString("email") + " " + d.optString("phone")).toLowerCase();
+        return hay.contains("בדיקה") || hay.contains("test@shmira")
+            || hay.contains("0500000000");
+    }
     private boolean deviceConnected(JSONObject d) {
         if (d == null) return false;
         long last = d.optLong("last");
@@ -2001,7 +2358,7 @@ public class MainActivity extends Activity {
             "שלב 1: הפעל נגישות לשמירה",
             "שלב 2: אשר התראות",
             "שלב 3: בטל חיסכון סוללה לשמירה",
-            "שלב 4: קבע קוד בקשה אישי בהגדרות"
+            "שלב 4: הפעל הגנה מהסרה וקבע קוד בקשה אישי בהגדרות"
         };
         new AlertDialog.Builder(this)
             .setTitle("🧭 אשף התקנה")
@@ -2028,10 +2385,11 @@ public class MainActivity extends Activity {
     private void buildProtectedStatus(LinearLayout root) {
         boolean on = Store.protectionOn(this);
         boolean acc = Store.accessibilityOn(this);
+        boolean admin = Store.deviceAdminOn(this);
         long tempAll = Store.tempAllUntil(this);
         long now = System.currentTimeMillis();
 
-        boolean ready = on && acc;
+        boolean ready = on && acc && admin;
         if (Fb.email(this).length() > 0) {
             LinearLayout mailCard = card();
             mailCard.addView(text("👤 מחובר כ: " + Fb.email(this), 15, MUTED, false));
@@ -2045,7 +2403,7 @@ public class MainActivity extends Activity {
             phoneIn.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
             new AlertDialog.Builder(this).setTitle("📞 מספר טלפון חובה")
                 .setMessage("כדי להתחבר למפקח חובה להוסיף מספר טלפון.")
-                .setView(phoneIn).setCancelable(false)
+                .setView(phoneIn).setCancelable(true)
                 .setPositiveButton("שמור", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int w) {
                         final String ph = phoneIn.getText().toString().trim();
@@ -2072,8 +2430,10 @@ public class MainActivity extends Activity {
         }
         LinearLayout status = card();
         status.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView shield = text("🛡", 64, ready ? SUCCESS : WARN, false);
-        shield.setGravity(Gravity.CENTER);
+        ImageView shield = logoView(84);
+        LinearLayout.LayoutParams shieldLp = (LinearLayout.LayoutParams) shield.getLayoutParams();
+        shieldLp.gravity = Gravity.CENTER_HORIZONTAL;
+        shieldLp.setMargins(0, 0, 0, dp(6));
         status.addView(shield);
         TextView big = text(ready ? "המכשיר מוגן ופעיל" : "ההגנה לא פעילה במלואה", 24,
             ready ? SUCCESS : WARN, true);
@@ -2081,6 +2441,7 @@ public class MainActivity extends Activity {
         status.addView(big);
         String sub = "הגנה: " + (on ? "פעילה ✓" : "כבויה ✗")
             + "  •  נגישות: " + (acc ? "פעילה ✓" : "כבויה ✗")
+            + "  •  הגנה מהסרה: " + (admin ? "פעילה ✓" : "כבויה ✗")
             + "\nחיבור למפקח: " + linkText();
         if (tempAll > now) {
             sub += "\nהכול פתוח זמנית עוד " + Math.max(1, (tempAll - now) / 60000) + " דקות";
@@ -2107,7 +2468,15 @@ public class MainActivity extends Activity {
                 wiz.addView(b1);
             }
             wiz.addView(text((on ? "✓" : "2.") + " הפעל הגנה (המפקח יכול גם מרחוק)", 16, MUTED, false));
-            wiz.addView(text("3. אשר התראות כדי לקבל תשובות מהמפקח", 16, MUTED, false));
+            wiz.addView(text((admin ? "✓" : "3.") + " הפעל הגנה מהסרה בהגדרות — בלי זה אפשר להסיר את שמירה", 16, MUTED, false));
+            if (!admin) {
+                Button bAdmin = button("הפעל הגנה מהסרה", true);
+                bAdmin.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) { requestDeviceAdmin(); }
+                });
+                wiz.addView(bAdmin);
+            }
+            wiz.addView(text("אשר התראות כדי לקבל תשובות מהמפקח", 16, MUTED, false));
             root.addView(wiz);
         }
 
@@ -2195,6 +2564,73 @@ public class MainActivity extends Activity {
     }
 
 
+    private void requestDeviceAdmin() {
+        DevicePolicyManager dpm = (DevicePolicyManager)
+            getSystemService(DEVICE_POLICY_SERVICE);
+        ComponentName admin = new ComponentName(this, AdminReceiver.class);
+        if (dpm != null && dpm.isAdminActive(admin)) {
+            toast("הגנה מהסרה כבר פעילה ✓"); return;
+        }
+        Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+        i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+        i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+            "מונע הסרה של שמירה בלי אישור מפקח, ומאפשר למפקח לנעול את המכשיר מרחוק. בלי איפוס מכשיר.");
+        try { startActivity(i); }
+        catch (Exception e) { toast("לא הצלחתי לפתוח"); }
+    }
+
+    /** Removal-protection card: always visible in protected settings,
+     *  so authorized removal has exactly one path — supervisor PIN
+     *  here, or a supervisor command. No PIN set = no local removal. */
+    private void buildAdminCard(LinearLayout root) {
+        final boolean adminOn = Store.deviceAdminOn(this);
+        LinearLayout c = card();
+        c.addView(text("🛡️ הגנה מהסרה", 19, INK, true));
+        c.addView(text(adminOn
+            ? "פעילה ✓ — אי אפשר להסיר את שמירה. כיבוי בלי אישור מפקח שולח התראה מידית למפקח."
+            : "כבויה ✗ — אפשר להסיר את שמירה מהמכשיר. הפעל אותה כדי לסגור את הדרך הזו.",
+            15, adminOn ? SUCCESS : DANGER, false));
+        if (!adminOn) {
+            Button b = button("הפעל הגנה מהסרה", true);
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { requestDeviceAdmin(); }
+            });
+            c.addView(b);
+        } else {
+            Button b = button("כיבוי הגנה מהסרה — רק עם קוד מפקח", false);
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (!Store.hasPin(MainActivity.this)) {
+                        toast("לא נקבע קוד ניהול — רק המפקח יכול לאשר כיבוי, מהטלפון שלו או מהפאנל");
+                        return;
+                    }
+                    requirePin(new PinCallback() {
+                        public void run() {
+                            confirmDestructive("כיבוי הגנה מהסרה",
+                                "לכבות את הגנה מהסרה? אחר כך יהיה אפשר להסיר את שמירה מהמכשיר.",
+                                new Runnable() { public void run() {
+                                    Store.authorizeAdminRemoval(
+                                        MainActivity.this, 10);
+                                    DevicePolicyManager dpm =
+                                        (DevicePolicyManager) getSystemService(
+                                            DEVICE_POLICY_SERVICE);
+                                    if (dpm != null) dpm.removeActiveAdmin(
+                                        new ComponentName(MainActivity.this,
+                                            AdminReceiver.class));
+                                    Store.log(MainActivity.this,
+                                        "הגנת ההסרה כובתה עם קוד מפקח");
+                                    GuardService.sendStatus(MainActivity.this);
+                                    buildUi();
+                                } });
+                        }
+                    });
+                }
+            });
+            c.addView(b);
+        }
+        root.addView(c);
+    }
+
     private void buildProtectedSettings(LinearLayout root) {
         if (getSharedPreferences("shmira_session", MODE_PRIVATE).getBoolean("kicked", false)) {
             LinearLayout kicked = card();
@@ -2214,8 +2650,13 @@ public class MainActivity extends Activity {
                     o.put("pkg", "");
                     o.put("label", "בקשת מעבר למכשיר חדש");
                     o.put("entered_code", Store.requestCode(MainActivity.this));
-                    o.put("code_ok", true);
-                    Net.publish(MainActivity.this, o);
+                    o.put("status", "pending");
+                    o.put("email", Fb.email(MainActivity.this));
+                    o.put("device_code", Store.code(MainActivity.this));
+                    o.put("device", Store.deviceName(MainActivity.this));
+                    o.put("owner", Store.myName(MainActivity.this));
+                    Fs.writeDoc(MainActivity.this, "requests",
+                        o.optString("id"), o);
                     toast("הבקשה נשלחה למפקח ✓");
                 } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
             }
@@ -2225,6 +2666,38 @@ public class MainActivity extends Activity {
             getContentResolver(), android.provider.Settings.Secure.ANDROID_ID), 13, MUTED, false));
         root.addView(transfer);
         buildUpdateCheckCard(root);
+        buildAdminCard(root);
+        LinearLayout delCard = card();
+        delCard.addView(text("מחיקת חשבון ונתונים", 18, INK, true));
+        delCard.addView(text("אפשר לבקש מהמפקח למחוק את החשבון וכל הנתונים מהשרת: מכשיר, בקשות ואירועים.", 14, MUTED, false));
+        Button delReq = button("שלח בקשת מחיקת חשבון ונתונים", false);
+        delReq.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                confirmDestructive("בקשת מחיקה",
+                    "לשלוח למפקח בקשה למחוק את החשבון וכל הנתונים מהשרת?",
+                    new Runnable() { public void run() {
+                        try {
+                            JSONObject o = Net.base(MainActivity.this, "request");
+                            o.put("req_id", String.valueOf(System.currentTimeMillis()));
+                            o.put("pkg", "");
+                            o.put("label", "בקשת מחיקת חשבון ונתונים");
+                            o.put("entered_code", Store.requestCode(MainActivity.this));
+                            o.put("status", "pending");
+                            o.put("email", Fb.email(MainActivity.this));
+                            o.put("device_code", Store.code(MainActivity.this));
+                            o.put("device", Store.deviceName(MainActivity.this));
+                            o.put("owner", Store.myName(MainActivity.this));
+                            Fs.writeDoc(MainActivity.this, "requests",
+                                o.optString("id"), o);
+                            toast("הבקשה נשלחה למפקח ✓");
+                        } catch (Exception ignored) {
+                            android.util.Log.w("Shmira", "ignored", ignored);
+                        }
+                    } });
+            }
+        });
+        delCard.addView(delReq);
+        root.addView(delCard);
         boolean on = Store.protectionOn(this);
         boolean acc = Store.accessibilityOn(this);
         PowerManager pm0 = (PowerManager) getSystemService(POWER_SERVICE);
@@ -2236,7 +2709,7 @@ public class MainActivity extends Activity {
         LinearLayout setup = card();
         if (!setupDone) {
         setup.addView(text("הפעלה", 19, INK, true));
-        setup.addView(text("1. הפעל נגישות לשמירה (מזהה רק איזו אפליקציה נפתחת, לא קורא תוכן)\n2. אשר לאפליקציה לעבוד ברקע בלי חיסכון סוללה\n3. מומלץ: הפעל הגנה מהסרה\n4. הדלק את ההגנה", 15, MUTED, false));
+        setup.addView(text("1. הפעל נגישות לשמירה (מזהה רק איזו אפליקציה נפתחת, לא קורא תוכן)\n2. אשר לאפליקציה לעבוד ברקע בלי חיסכון סוללה\n3. הפעל הגנה מהסרה (מונעת הסרה בלי אישור מפקח)\n4. הדלק את ההגנה", 15, MUTED, false));
 
         Button accBtn = button(acc ? "נגישות פעילה ✓" : "הפעל נגישות", !acc);
         accBtn.setOnClickListener(new View.OnClickListener() {
@@ -2290,10 +2763,14 @@ public class MainActivity extends Activity {
                     }
                     requirePin(new PinCallback() {
                         public void run() {
+                          confirmDestructive("כיבוי הגנה",
+                            "לכבות את ההגנה? כל האפליקציות ייפתחו.",
+                            new Runnable() { public void run() {
                             Store.setProtectionOn(MainActivity.this, false);
                             Store.log(MainActivity.this, "ההגנה כובתה במכשיר");
                             GuardService.sendStatus(MainActivity.this);
                             buildUi();
+                            } });
                         }
                     });
                 } else {
@@ -2430,7 +2907,7 @@ public class MainActivity extends Activity {
         priv.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 try { startActivity(new Intent(Intent.ACTION_VIEW,
-                    android.net.Uri.parse("https://shmira-936c9.web.app/privacy.html"))); }
+                    android.net.Uri.parse(Registry.HOSTING_BASE + "/privacy.html"))); }
                 catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
             }
         });
@@ -2581,8 +3058,53 @@ public class MainActivity extends Activity {
         c.addView(text("שליטה מלאה: קודים, רשימות, מפקחים נוספים", 14, MUTED, false));
         root.addView(c);
         LinearLayout add = card();
-        add.addView(text("מפקחים נוספים מצטרפים עם קוד מהמפקח הראשי, בהגדרות הכלליות.", 14, MUTED, false));
+        add.addView(text("מפקחים נוספים מצטרפים עם קוד מהמפקח הראשי, בהגדרות הכלליות. "
+            + "אחרי פדיון הקוד נוצר להם אוטומטית מסמך שיתוף עם המכשירים.", 14, MUTED, false));
         root.addView(add);
+        // Real sub-supervisor list from Firestore supervisors/ (cached).
+        android.content.SharedPreferences sp =
+            getSharedPreferences("shmira_supervisors", MODE_PRIVATE);
+        long fetched = sp.getLong("fetched", 0);
+        if (Invite.MAIN_EMAIL.equalsIgnoreCase(Fb.email(this))
+                && System.currentTimeMillis() - fetched > 60000L) {
+            sp.edit().putLong("fetched", System.currentTimeMillis()).apply();
+            Fs.queryEquals(this, "supervisors", "main", Fb.email(this),
+                new Fs.DocsCallback() {
+                    public void done(java.util.List<JSONObject> docs) {
+                        org.json.JSONArray arr = new org.json.JSONArray();
+                        for (JSONObject d : docs) arr.put(d);
+                        getSharedPreferences("shmira_supervisors", MODE_PRIVATE)
+                            .edit().putString("list", arr.toString()).apply();
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                if ("supervisors".equals(currentTab)) buildUi();
+                            }
+                        });
+                    }
+                });
+        }
+        try {
+            org.json.JSONArray sups = new org.json.JSONArray(
+                sp.getString("list", "[]"));
+            for (int i = 0; i < sups.length(); i++) {
+                JSONObject sup = sups.optJSONObject(i);
+                if (sup == null) continue;
+                LinearLayout sc = card();
+                sc.addView(text("👮 " + sup.optString("email",
+                    sup.optString("_doc_id")), 17, INK, true));
+                org.json.JSONArray devs = sup.optJSONArray("devices");
+                sc.addView(text("מפקח תחתיי • "
+                    + (devs == null ? 0 : devs.length())
+                    + " מכשירים משותפים • סטטוס: "
+                    + sup.optString("status", "active"), 14, MUTED, false));
+                root.addView(sc);
+            }
+            if (sups.length() == 0) {
+                LinearLayout none = card();
+                none.addView(text("אין עדיין מפקחים תחתיי פעילים.", 14, MUTED, false));
+                root.addView(none);
+            }
+        } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
     }
 
     private void buildNotifications(LinearLayout root) {
@@ -2722,9 +3244,13 @@ public class MainActivity extends Activity {
                         ? "  •  " + d.optString("name") : ""), 15, MUTED, false));
             }
             String st = d.optString("status");
-            c.addView(text(lastSeenText(d.optLong("last"), d.optLong("fail"))
-                + (st.length() > 0 ? "\n" + st : ""), 15,
-                deviceConnected(d) ? SUCCESS
+            boolean testDev = isTestDevice(d);
+            c.addView(text(testDev
+                    ? "🧪 בדיקה מקומית — בלי Google, לא מחובר לשרת"
+                    : lastSeenText(d.optLong("last"), d.optLong("fail"))
+                        + (st.length() > 0 ? "\n" + st : ""), 15,
+                testDev ? MUTED
+                    : deviceConnected(d) ? SUCCESS
                     : d.optLong("fail") > d.optLong("last") ? DANGER : MUTED, false));
             int pending = 0;
             JSONArray reqs = Store.requests(this);
@@ -2844,7 +3370,6 @@ public class MainActivity extends Activity {
                                 Store.updateDevice(MainActivity.this, code,
                                     deviceMsg.optString("device"), "");
                                 Store.setActiveCode(MainActivity.this, code);
-                                Account.publishSync(MainActivity.this);
                                 GuardService.start(MainActivity.this);
                                 savedInputs.put("code_in", "");
                                 savedInputs.put("dev_name_in", "");
@@ -2875,10 +3400,14 @@ public class MainActivity extends Activity {
         String st = d == null ? "" : d.optString("status");
         LinearLayout status = card();
         status.addView(text("📱 " + Store.deviceDisplayName(this, code), 24, INK, true));
-        status.addView(text(connected ? "🟢 מחובר" : "🔴 לא מחובר", 17,
-            connected ? SUCCESS : DANGER, true));
-        status.addView(text(lastSeenText(d == null ? 0 : d.optLong("last"),
-            d == null ? 0 : d.optLong("fail")), 14, MUTED, false));
+        boolean testDev = isTestDevice(d);
+        status.addView(text(testDev ? "🧪 בדיקה מקומית"
+                : connected ? "🟢 מחובר" : "🔴 לא מחובר", 17,
+            testDev ? MUTED : connected ? SUCCESS : DANGER, true));
+        status.addView(text(testDev
+                ? "משתמש בדיקה בלי Google — לא מחובר לשרת, בדיקת חיבור לא חלה"
+                : lastSeenText(d == null ? 0 : d.optLong("last"),
+                    d == null ? 0 : d.optLong("fail")), 14, MUTED, false));
         if (st.length() > 0) {
             String[] parts = st.split(" • ");
             for (int i = 1; i < parts.length; i++) {
@@ -2939,13 +3468,23 @@ public class MainActivity extends Activity {
         Button back = button("← חזרה לכל המכשירים", false);
         back.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                deviceDetail = false; currentTab = "status"; buildUi();
+                deviceDetail = false; currentTab = "supervised"; buildUi();
             }
         });
         root.addView(back);
     }
 
     private void verifyDeviceConnection(final String code) {
+        if (isTestDevice(Store.device(this, code))) {
+            new AlertDialog.Builder(this)
+                .setTitle("🧪 בדיקה מקומית")
+                .setMessage("זה משתמש בדיקה בלי Google, ולכן הוא לא מחובר לשרת "
+                    + "ולא עונה לבדיקות חיבור. זה תקין — לבדיקה מלאה התחבר "
+                    + "במכשיר הבדיקה עם Google כמו משתמש רגיל.")
+                .setPositiveButton("אישור", null)
+                .show();
+            return;
+        }
                 final long sentAt = System.currentTimeMillis();
                 GuardService.sendPing(MainActivity.this, code);
                 Net.publishTo(MainActivity.this, code,
@@ -3003,6 +3542,105 @@ public class MainActivity extends Activity {
         return pkg;
     }
 
+
+    // ---- approve-for-all -> kosher store catalog ----
+    private String categoryForApp(String pkg, String label) {
+        Catalog.Item known = Catalog.find(pkg);
+        if (known != null) return known.category;
+        String t = (pkg + " " + (label == null ? "" : label)).toLowerCase();
+        // BEGIN GENERATED CATEGORY RULES (data/registry.json)
+        if (containsAny(t, "torah", "siddur", "tehilim", " tehillim", "daf", "gemara", "mishna", "zmanim", "chabad", "hidabroot", "sefaria", "kolhalashon", "beinenu", "tfilon", "תורה", "סידור", "תהילים", "גמרא", "משנה", "זמני", "חב״ד", "חבד", "הידברות", "שליש גן עדן", "גן עדן"))
+            return "תורה ויהדות";
+        if (containsAny(t, "bank", "leumi", "hapoalim", "discount", "mizrahi", "mercantile", "yahav", "pagi", "fibi", "בנק", "אשראי", "תשלום"))
+            return "בנקים";
+        if (containsAny(t, "clalit", "maccabi", "meuhedet", "leumit", "health", "כללית", "מכבי", "מאוחדת", "לאומית", "בריאות", "מד״א"))
+            return "בריאות";
+        if (containsAny(t, "waze", "moovit", "egged", "rail", "train", "gett", "pango", "cello", "ravkav", "rav-pass", "תחבורה", "רכבת", "אגד", "מונית", "חניה", "ניווט"))
+            return "ניווט ותחבורה";
+        if (containsAny(t, "gov", "mygov", "post", "ממשלה", "דואר", "עירייה"))
+            return "ממשלה ושירותים";
+        if (containsAny(t, "whatsapp", "gmail", "mail", "zoom", "meet", "teams", "הודעות", "דואר אלקטרוני", "שיחות"))
+            return "תקשורת";
+        if (containsAny(t, "shop", "store", "market", "wolt", "קניות", "סופר", "משלוח"))
+            return "קניות";
+        // END GENERATED CATEGORY RULES
+        return "אושר לכולם";
+    }
+    private boolean containsAny(String t, String... keys) {
+        for (String k : keys) if (t.contains(k)) return true;
+        return false;
+    }
+    private String cleanAppLabel(String pkg, String label) {
+        String name = label == null ? "" : label.trim();
+        name = name.replaceFirst("^התקנה מהחנות:\\s*", "")
+                   .replaceFirst("^אישור אתר:\\s*", "");
+        if (name.length() == 0 || name.equals(pkg)) name = appLabelFor(pkg);
+        return name;
+    }
+    /** Upsert into catalog_extra so every protected store shows the app
+     *  in its category with name/icon and a Play install link. */
+    private void upsertCatalogExtra(JSONObject cfg, String pkg, String label)
+            throws Exception {
+        if (pkg == null || pkg.length() == 0 || pkg.startsWith("site:")) return;
+        if (Store.basicAllowed(pkg) || Store.alwaysAllowed(this, pkg)) return;
+        String name = cleanAppLabel(pkg, label);
+        org.json.JSONArray extra = cfg.optJSONArray("catalog_extra");
+        if (extra == null) extra = new org.json.JSONArray();
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (int i = 0; i < extra.length(); i++) {
+            JSONObject o = extra.optJSONObject(i);
+            if (o != null && !pkg.equals(o.optString("pkg"))) out.put(o);
+        }
+        JSONObject item = new JSONObject();
+        item.put("name", name);
+        item.put("pkg", pkg);
+        item.put("category", categoryForApp(pkg, name));
+        item.put("desc", "אושר לכולם • להתקנה מ־Google Play");
+        item.put("icon", "📱");
+        item.put("play_url",
+            "https://play.google.com/store/apps/details?id=" + pkg);
+        item.put("source", "approved_all");
+        out.put(item);
+        cfg.put("catalog_extra", out);
+    }
+    private void removeCatalogExtraApproved(JSONObject cfg, String pkg)
+            throws Exception {
+        org.json.JSONArray extra = cfg.optJSONArray("catalog_extra");
+        if (extra == null) return;
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (int i = 0; i < extra.length(); i++) {
+            JSONObject o = extra.optJSONObject(i);
+            if (o == null) continue;
+            if (pkg.equals(o.optString("pkg"))
+                    && "approved_all".equals(o.optString("source"))) continue;
+            out.put(o);
+        }
+        cfg.put("catalog_extra", out);
+    }
+    private void sortStoreItems(java.util.List<Catalog.Item> items) {
+        // BEGIN GENERATED CATEGORY ORDER (data/registry.json)
+        final String[] order = {
+            "תקשורת", "ניווט ותחבורה", "בנקים", "ביטוח ופנסיה",
+            "בריאות", "ממשלה ושירותים", "בית ותקשורת", "תורה ויהדות",
+            "כלים", "קניות", "עבודה ועסקים", "לימודים",
+            "נדל״ן ודיור", "בעלי מקצוע", "תיירות", "נוסף ידנית",
+            "אושר לכולם"};
+        // END GENERATED CATEGORY ORDER
+        java.util.Collections.sort(items, new java.util.Comparator<Catalog.Item>() {
+            public int compare(Catalog.Item a, Catalog.Item b) {
+                int ia = order.length, ib = order.length;
+                for (int i = 0; i < order.length; i++) {
+                    if (order[i].equals(a.category)) ia = i;
+                    if (order[i].equals(b.category)) ib = i;
+                }
+                if (ia != ib) return ia - ib;
+                int c = a.category.compareTo(b.category);
+                if (c != 0) return c;
+                return a.name.compareTo(b.name);
+            }
+        });
+    }
+
     private void editList(final String key, final String pkg, final boolean add) {
         if (pkg.length() == 0) { toast("מלא שם חבילה"); return; }
         new Thread(new Runnable() { public void run() {
@@ -3018,10 +3656,12 @@ public class MainActivity extends Activity {
                 }
                 if (add && !found) out.put(pkg);
                 cfg.put(key, out);
+                if ("whitelist_apps".equals(key)) {
+                    if (add) upsertCatalogExtra(cfg, pkg, appLabelFor(pkg));
+                    else removeCatalogExtraApproved(cfg, pkg);
+                }
                 Store.saveGlobalConfig(MainActivity.this, cfg.toString());
-                JSONObject o = new JSONObject();
-                o.put("type", "config_global"); o.put("config", cfg);
-                Mqtt.publish("shmira1/global-config", o.toString(), true);
+                Net.publishGlobalConfig(MainActivity.this, cfg);
             } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
             runOnUiThread(new Runnable() { public void run() {
                 android.content.SharedPreferences sp = getSharedPreferences("shmira_lists", MODE_PRIVATE);
@@ -3129,89 +3769,48 @@ public class MainActivity extends Activity {
         if ("blocked".equals(storeView)) { buildBlockedPage(root); return; }
         final EditText search = input("🔍 חיפוש בחנות…", "gstore_search", "", false);
         root.addView(search);
-        final java.util.List<View> headers = new java.util.ArrayList<View>();
-        final java.util.List<LinearLayout> rows = new java.util.ArrayList<LinearLayout>();
         java.util.Set<String> seen = new java.util.HashSet<String>();
-        String currentCategory = "";
-        LinearLayout row = null; int inRow = 0;
-        java.util.List<Catalog.Item> items = new java.util.ArrayList<Catalog.Item>(Catalog.all(this));
-        // add whitelist/blacklist packages not in catalog
+        java.util.List<Catalog.Item> items = new java.util.ArrayList<Catalog.Item>();
+        for (Catalog.Item it : Catalog.all(this)) if (seen.add(it.pkg)) items.add(it);
         for (String key : new String[]{"whitelist_apps","blacklist_apps"}) {
             org.json.JSONArray a = Store.config(this).optJSONArray(key);
             if (a == null) continue;
             for (int i = 0; i < a.length(); i++) {
                 String pkg = a.optString(i);
-                boolean found = false;
-                for (Catalog.Item it : items) if (it.pkg.equals(pkg)) { found = true; break; }
-                if (!found) items.add(new Catalog.Item(appLabelFor(pkg), pkg, "נוסף ידנית", pkg, "📱"));
+                if (pkg.length() > 0 && seen.add(pkg))
+                    items.add(new Catalog.Item(appLabelFor(pkg), pkg, "נוסף ידנית", pkg, "📱"));
             }
         }
-        for (final Catalog.Item item : items) {
-            if (!seen.add(item.pkg)) continue;
-            if (!item.category.equals(currentCategory)) {
-                currentCategory = item.category;
-                TextView cat = text(currentCategory, 19, SUCCESS, true);
-                cat.setPadding(0, dp(20), 0, dp(4));
-                cat.setTag(item.category);
-                root.addView(cat); headers.add(cat);
-                row = null; inRow = 0;
-            }
-            if (row == null || inRow == 3) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                row.setTag(item.category);
-                root.addView(row); rows.add(row); inRow = 0;
-            }
-            row.addView(guardianStoreTile(item));
-            inRow++;
-        }
-        for (LinearLayout r : rows) while (r.getChildCount() < 3) {
-            View spacer = new View(this); spacer.setTag("spacer");
-            r.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        }
-        search.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence cs, int a, int b, int c) {}
-            public void onTextChanged(CharSequence cs, int a, int b, int c) {
-                String q = cs.toString().trim().toLowerCase();
-                for (LinearLayout r : rows) {
-                    boolean any = false;
-                    for (int i = 0; i < r.getChildCount(); i++) {
-                        View tile = r.getChildAt(i);
-                        Object tag = tile.getTag();
-                        if ("spacer".equals(tag)) { tile.setVisibility(View.VISIBLE); continue; }
-                        boolean match = q.length() == 0 || (tag != null && tag.toString().toLowerCase().contains(q));
-                        tile.setVisibility(match ? View.VISIBLE : View.GONE);
-                        if (match) any = true;
-                    }
-                    r.setVisibility(any ? View.VISIBLE : View.GONE);
-                }
-                for (View h : headers) {
-                    boolean any = false;
-                    for (LinearLayout r : rows)
-                        if (h.getTag().equals(r.getTag()) && r.getVisibility() == View.VISIBLE) { any = true; break; }
-                    h.setVisibility(any ? View.VISIBLE : View.GONE);
-                }
-            }
-            public void afterTextChanged(Editable e) {}
-        });
+        sortStoreItems(items);
+        final java.util.List<View> headers = new java.util.ArrayList<View>();
+        final java.util.List<LinearLayout> rows = new java.util.ArrayList<LinearLayout>();
+        final java.util.Map<String, View> headersByCat =
+            new java.util.HashMap<String, View>();
+        root.addView(categoryChipBar(storeCategories(items), headersByCat, search));
+        addStoreGrid(root, items, true, headers, rows, headersByCat);
+        TextView empty = text("לא נמצאו אפליקציות בחיפוש הזה", 14, MUTED, false);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, dp(18), 0, dp(18));
+        empty.setVisibility(View.GONE);
+        root.addView(empty);
+        attachStoreSearch(search, headers, rows, empty);
     }
 
     private View guardianStoreTile(final Catalog.Item item) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        GradientDrawable bg = rounded(CARD, 16);
-        bg.setStroke(dp(1), BORDER);
-        tile.setBackground(bg);
-        tile.setPadding(dp(8), dp(14), dp(8), dp(12));
+        tile.setBackground(tileBackground());
+        tile.setPadding(dp(4), dp(8), dp(4), dp(6));
+        tile.setMinimumHeight(dp(112));
+        tile.setFocusable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
         tile.setLayoutParams(lp);
         tile.setTag(item.name + " " + item.pkg + " " + item.category);
         ImageView icon = new ImageView(this);
-        int iconSize = dp(62);
+        int iconSize = dp(48);
         icon.setLayoutParams(new LinearLayout.LayoutParams(iconSize, iconSize));
         boolean iconSet = false;
         try {
@@ -3224,24 +3823,44 @@ public class MainActivity extends Activity {
             if (resId != 0) { icon.setImageResource(resId); iconSet = true; }
         }
         if (iconSet) tile.addView(icon);
-        else tile.addView(text(item.icon, 44, INK, false));
-        TextView name = text(item.name, 15, INK, true);
+        else tile.addView(text(item.icon, 34, INK, false));
+        TextView name = text(item.name, 13, INK, true);
         name.setGravity(Gravity.CENTER); name.setMaxLines(2);
-        name.setPadding(0, dp(8), 0, 0);
+        name.setMinLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setPadding(0, dp(5), 0, 0);
         tile.addView(name);
         String status; int color;
-        if (Store.blacklisted(this, item.pkg)) { status = "⛔ חסום לכולם"; color = DANGER; }
-        else if (Store.whitelisted(this, item.pkg)) { status = "🌍 פתוח לכולם"; color = SUCCESS; }
-        else if (Store.basicAllowed(item.pkg)) { status = "⭐ בסיסי — פתוח"; color = SUCCESS; }
-        else { status = "🔒 סגור — באישור"; color = WARN; }
-        TextView st = text(status, 13, color, true);
-        st.setGravity(Gravity.CENTER); st.setPadding(0, dp(4), 0, 0);
+        if (Store.blacklisted(this, item.pkg)) { status = "⛔ חסום"; color = DANGER; }
+        else if (Store.whitelisted(this, item.pkg)) { status = "🌍 פתוח"; color = SUCCESS; }
+        else if (Store.basicAllowed(item.pkg)) { status = "✓ בסיסי"; color = SUCCESS; }
+        else { status = "🔒 באישור"; color = WARN; }
+        if (isStoreFavorite(item.pkg)) status = "⭐ " + status;
+        TextView st = text(status, 11, color, true);
+        st.setGravity(Gravity.CENTER); st.setSingleLine(true);
+        st.setPadding(0, dp(2), 0, 0);
         tile.addView(st);
-        TextView pkg = text(item.pkg, 10, MUTED, false);
-        pkg.setGravity(Gravity.CENTER); pkg.setMaxLines(1);
-        tile.addView(pkg);
+        tile.setContentDescription(item.name + ", " + status + ", " + item.pkg);
         tile.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { editItem = item; buildUi(); }
+        });
+        tile.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                String[] opts = {"עריכת האפליקציה",
+                    isStoreFavorite(item.pkg) ? "הסר מהגישה המהירה" : "⭐ הוסף לגישה מהירה",
+                    "▶️ ראה ב־Google Play"};
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(item.name)
+                    .setItems(opts, new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int w) {
+                            if (w == 0) { editItem = item; buildUi(); }
+                            else if (w == 1) toggleStoreFavorite(item);
+                            else openPlayPage(item);
+                        }
+                    })
+                    .show();
+                return true;
+            }
         });
         return tile;
     }
@@ -3411,14 +4030,19 @@ public class MainActivity extends Activity {
             ota.addView(input("מספר גרסה חדש, למשל 3.12", "ota_ver", "", false));
             ota.addView(input("קישור הורדה ל־APK", "ota_url", "", false));
             ota.addView(input("מה חדש בגרסה", "ota_notes", "", false));
+            ota.addView(input("גיבוב SHA-256 של ה־APK (חובה לאימות)", "ota_sha", "", false));
             Button pub = button("פרסם עדכון לכל המכשירים", true);
             pub.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     final String ver = inputValue("ota_ver").trim();
                     final String url = inputValue("ota_url").trim();
                     final String notes = inputValue("ota_notes").trim();
+                    final String sha = inputValue("ota_sha").trim().toLowerCase();
                     if (ver.length() == 0 || !url.startsWith("http")) {
                         toast("מלא גרסה וקישור תקין"); return;
+                    }
+                    if (!sha.matches("[0-9a-f]{64}")) {
+                        toast("חובה גיבוב SHA-256 תקין של 64 תווים"); return;
                     }
                     showLoading("מפרסם עדכון לכולם…");
                     new Thread(new Runnable() {
@@ -3429,11 +4053,10 @@ public class MainActivity extends Activity {
                                 cfg.put("ota_version", ver);
                                 cfg.put("ota_url", url);
                                 cfg.put("ota_notes", notes);
+                                cfg.put("ota_sha256", sha);
                                 Store.saveGlobalConfig(MainActivity.this, cfg.toString());
-                                JSONObject o = new JSONObject();
-                                o.put("type", "config_global");
-                                o.put("config", cfg);
-                                ok = Mqtt.publish("shmira1/global-config", o.toString(), true);
+                                Net.publishGlobalConfig(MainActivity.this, cfg);
+                                ok = true;
                             } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
                             final boolean done = ok;
                             runOnUiThread(new Runnable() {
@@ -3461,12 +4084,12 @@ public class MainActivity extends Activity {
                 .setTitle("נגמר זמן ההגנה")
                 .setMessage("תקופת ההגנה שלך הסתיימה. הזן קוד חדש מהמפקח הראשי כדי לחדש את ההגנה.")
                 .setView(input)
-                .setCancelable(false)
+                .setCancelable(true)
                 .setPositiveButton("חדש הגנה", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int w) {
                         final String code = input.getText().toString().trim();
                         if (code.length() < 6) { toast("הזן קוד חידוש"); showRenewDialog(); return; }
-                        Invite.verify(code, new Invite.Callback() {
+                        Invite.verify(MainActivity.this, code, new Invite.Callback() {
                             public void done(final boolean ok, final JSONObject invite, final String message) {
                                 runOnUiThread(new Runnable() {
                                     public void run() {
@@ -3475,7 +4098,7 @@ public class MainActivity extends Activity {
                                             toast("זה לא קוד משתמש"); showRenewDialog(); return;
                                         }
                                         Invite.setSubscription(MainActivity.this, invite.optInt("days", 0));
-                                        Invite.consume(code);
+                                        Invite.consume(MainActivity.this, code);
                                         Invite.publishRegistration(MainActivity.this);
                                         toast("ההגנה חודשה ✓");
                                         buildUi();
@@ -3489,9 +4112,10 @@ public class MainActivity extends Activity {
 
     private void createInviteCode(final String kind) {
         if ("user".equals(kind)) {
-            final String[] labels = {"שבוע (7 ימים)", "חודש (30 יום)", "3 חודשים (90 יום)",
-                    "שנה (365 יום)", "ללא הגבלה"};
+            // BEGIN GENERATED SUBSCRIPTION DURATIONS (data/registry.json)
+            final String[] labels = {"שבוע (7 ימים)", "חודש (30 יום)", "3 חודשים (90 יום)", "שנה (365 יום)", "ללא הגבלה"};
             final int[] daysArr = {7, 30, 90, 365, 0};
+            // END GENERATED SUBSCRIPTION DURATIONS
             new AlertDialog.Builder(this)
                     .setTitle("לכמה זמן המשתמש יעבוד?")
                     .setItems(labels, new android.content.DialogInterface.OnClickListener() {
@@ -3544,105 +4168,40 @@ public class MainActivity extends Activity {
     private void buildAccountCard(LinearLayout root) {
         LinearLayout c = card();
         c.addView(text("החשבון שלי", 19, INK, true));
-        c.addView(text("שם משתמש: " + Account.user(this)
-            + (Account.isMain(this) ? "  •  מפקח ראשי 👑" : "  •  מפקח"), 16, INK, false));
-        c.addView(text("אפשר להיכנס עם החשבון הזה מכל טלפון — רשימת המכשירים מסתנכרנת לחשבון.", 14, MUTED, false));
-
-        if (Account.isMain(this)) {
-            JSONArray pending = Account.pendingRequests(this);
-            if (pending.length() > 0) {
-                c.addView(text("בקשות הצטרפות של מפקחים (" + pending.length() + ")", 17, WARN, true));
-                for (int i = 0; i < pending.length(); i++) {
-                    final JSONObject req = pending.optJSONObject(i);
-                    if (req == null) continue;
-                    c.addView(text(req.optString("name") + "  •  " + req.optString("phone")
-                        + "\nשם משתמש: " + req.optString("user"), 15, INK, false));
-                    Button approve = button("אשר ושיתף את המכשירים שלי", true);
-                    approve.setOnClickListener(new View.OnClickListener() {
-                        public void onClick(View v) {
-                            Account.approveSupervisor(MainActivity.this, req);
-                            toast("המפקח אושר והמכשירים שותפו איתו");
-                            buildUi();
-                        }
-                    });
-                    c.addView(approve);
-                    Button deny = button("דחה", false);
-                    deny.setOnClickListener(new View.OnClickListener() {
-                        public void onClick(View v) {
-                            Account.denySupervisor(MainActivity.this, req);
-                            toast("הבקשה נדחתה");
-                            buildUi();
-                        }
-                    });
-                    c.addView(deny);
-                }
-            }
-            Button refreshReqs = button("בדוק בקשות הצטרפות חדשות", false);
-            refreshReqs.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    toast("בודק בקשות…");
-                    Account.fetchInviteRequests(MainActivity.this, new Account.Callback() {
-                        public void done(final boolean ok, final String message) {
-                            runOnUiThread(new Runnable() {
-                                public void run() {
-                                    toast("נמצאו " + message + " בקשות ממתינות");
-                                    buildUi();
-                                }
-                            });
-                        }
-                    });
-                }
+        boolean isMain = Invite.MAIN_EMAIL.equalsIgnoreCase(Fb.email(this));
+        c.addView(text("שם משתמש: " + Fb.email(this)
+            + (isMain ? "  •  מפקח ראשי 👑" : "  •  מפקח"), 16, INK, false));
+        c.addView(text("המכשירים והבקשות מסונכרנים מהשרת המאובטח לחשבון Google הזה.", 14, MUTED, false));
+        if (isMain) {
+            Button addSup = button("➕ הוסף מפקח תחתיי — צור קוד", true);
+            addSup.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { createInviteCode("supervisor"); }
             });
-            c.addView(refreshReqs);
-
-            JSONArray sups = Account.supervisors(this);
-            if (sups.length() > 0) {
-                StringBuilder sb = new StringBuilder("מפקחים שאישרתי:");
-                for (int i = 0; i < sups.length(); i++) {
-                    JSONObject sup = sups.optJSONObject(i);
-                    if (sup != null) sb.append("\n• ").append(sup.optString("name"))
-                        .append(" (").append(sup.optString("user")).append(") ")
-                        .append(sup.optString("phone"));
-                }
-                c.addView(text(sb.toString(), 15, MUTED, false));
-            }
-
-            JSONArray invs = Account.invites(this);
-            if (invs.length() > 0) {
-                StringBuilder sb = new StringBuilder("קודי הזמנה פעילים (למסור למפקח חדש):");
-                for (int i = 0; i < invs.length(); i++) {
-                    sb.append("\n• ").append(Store.displayCode(invs.optString(i)));
-                }
-                c.addView(text(sb.toString(), 15, SUCCESS, true));
-            }
-            if (Invite.MAIN_EMAIL.equalsIgnoreCase(Account.user(this))) {
-                Button addSup = button("➕ הוסף מפקח תחתיי — צור קוד", true);
-                addSup.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) { createInviteCode("supervisor"); }
-                });
-                c.addView(addSup);
-                Button addUser = button("🔑 צור קוד חיבור למשתמש חדש", false);
-                addUser.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) { createInviteCode("user"); }
-                });
-                c.addView(addUser);
-                c.addView(text("מפקח תחתיי: נכנס עם Google שלו, מזין את הקוד, ומקבל את המכשירים המשותפים בשליטה מוגבלת (לא יכול ליצור קודים). משתמש חדש: חייב קוד חיבור כדי להפעיל את האפליקציה.", 13, MUTED, false));
-            }
+            c.addView(addSup);
+            Button addUser = button("🔑 צור קוד חיבור למשתמש חדש", false);
+            addUser.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { createInviteCode("user"); }
+            });
+            c.addView(addUser);
+            c.addView(text("מפקח תחתיי: נכנס עם Google שלו, מזין את הקוד, ומקבל את המכשירים המשותפים בשליטה מוגבלת (לא יכול ליצור קודים). משתמש חדש: חייב קוד חיבור כדי להפעיל את האפליקציה.", 13, MUTED, false));
         }
-
-        Button syncNow = button("סנכרן חשבון עכשיו", false);
+        Button syncNow = button("סנכרן עכשיו", false);
         syncNow.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                Account.publishSync(MainActivity.this);
-                toast("החשבון סונכרן");
+                GuardService.pollFirestoreNow();
+                Invite.fetchRegistrations(MainActivity.this, new Invite.Callback() {
+                    public void done(boolean ok, JSONObject invite, String message) {
+                        runOnUiThread(new Runnable() {
+                            public void run() { toast("סונכרן מהשרת"); buildUi(); }
+                        });
+                    }
+                });
             }
         });
         c.addView(syncNow);
         Button logout = button("יציאה מהחשבון", false);
         logout.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                Account.publishSync(MainActivity.this);
-                Account.logout(MainActivity.this);
                 Fb.signOut(MainActivity.this);
                 try {
                     GoogleSignIn.getClient(MainActivity.this,
@@ -3673,16 +4232,65 @@ public class MainActivity extends Activity {
         Button remove = button("הסר מכשיר זה מהרשימה", false);
         remove.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+              confirmDestructive("הסרת מכשיר",
+                "להסיר את המכשיר מהרשימה? לא תוכל לנהל אותו עד שיירשם מחדש.",
+                new Runnable() { public void run() {
                 Store.removeDevice(MainActivity.this, active);
-                Account.publishSync(MainActivity.this);
                 deviceDetail = false;
                 currentTab = "status";
                 GuardService.start(MainActivity.this);
                 toast("המכשיר הוסר מהרשימה");
                 buildUi();
+                } });
             }
         });
         head.addView(remove);
+        Button deleteCustomer = button("🗑 מחיקת לקוח וכל נתוניו מהשרת", false);
+        deleteCustomer.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!Invite.MAIN_EMAIL.equalsIgnoreCase(Fb.email(MainActivity.this))) {
+                    toast("רק המפקח הראשי יכול למחוק לקוח מהשרת");
+                    return;
+                }
+                confirmDestructive("מחיקת לקוח",
+                    "למחוק את הלקוח וכל נתוניו מהשרת? בקשות, אירועים, פקודות ומסמך המכשיר יימחקו לצמיתות. אי אפשר לשחזר.",
+                    new Runnable() { public void run() {
+                        String email = "";
+                        JSONArray devs = Store.devices(MainActivity.this);
+                        for (int i = 0; i < devs.length(); i++) {
+                            JSONObject d = devs.optJSONObject(i);
+                            if (d != null && active.equals(d.optString("code")))
+                                email = d.optString("username");
+                        }
+                        toast("מוחק מהשרת…");
+                        Fs.deleteCustomerData(MainActivity.this, active, email,
+                            new Fs.DeleteCallback() {
+                                public void done(final int deleted,
+                                                 final boolean deviceGone) {
+                                    runOnUiThread(new Runnable() {
+                                        public void run() {
+                                            if (deviceGone) {
+                                                Store.removeDevice(
+                                                    MainActivity.this, active);
+                                                deviceDetail = false;
+                                                currentTab = "status";
+                                            }
+                                            Store.log(MainActivity.this,
+                                                "מחיקת לקוח מהשרת: " + deleted
+                                                + " מסמכים, מכשיר "
+                                                + (deviceGone ? "נמחק" : "לא נמחק"));
+                                            toast(deviceGone
+                                                ? "הלקוח ונתוניו נמחקו מהשרת ✓"
+                                                : "המחיקה נכשלה — בדוק חיבור ונסה שוב");
+                                            buildUi();
+                                        }
+                                    });
+                                }
+                            });
+                    } });
+            }
+        });
+        head.addView(deleteCustomer);
         root.addView(head);
         buildSubscriptionCalendar(root, active);
         buildPinCard(root);
@@ -3768,6 +4376,11 @@ public class MainActivity extends Activity {
                         JSONObject o = Net.base(MainActivity.this, "set_expiry");
                         o.put("expires", newExp);
                         Net.publishTo(MainActivity.this, code, o);
+                        JSONObject srv = new JSONObject();
+                        srv.put("expires", newExp);
+                        srv.put("registered", regNow);
+                        Fs.updateDoc(MainActivity.this, "devices",
+                            Store.normalizeCode(code), srv);
                     } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
                     Store.addNotification(MainActivity.this, "alert", "מנוי עודכן",
                         Store.deviceDisplayName(MainActivity.this, code) + " עד " +
@@ -3788,6 +4401,10 @@ public class MainActivity extends Activity {
                     JSONObject o = Net.base(MainActivity.this, "set_expiry");
                     o.put("expires", 0);
                     Net.publishTo(MainActivity.this, code, o);
+                    JSONObject srv = new JSONObject();
+                    srv.put("expires", 0);
+                    Fs.updateDoc(MainActivity.this, "devices",
+                        Store.normalizeCode(code), srv);
                 } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
                 toast("המנוי ללא הגבלת זמן ✓");
                 buildUi();
@@ -3802,7 +4419,7 @@ public class MainActivity extends Activity {
             Button backBtn = button("← חזרה לדף הבית", false);
             backBtn.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    allRequests = false; currentTab = "status"; buildUi();
+                    allRequests = false; focusReqId = ""; currentTab = "status"; buildUi();
                 }
             });
             root.addView(backBtn);
@@ -3816,10 +4433,16 @@ public class MainActivity extends Activity {
         }
         JSONArray allReqs = Store.requests(this);
         JSONArray reqs = new JSONArray();
-        for (int i = 0; i < allReqs.length(); i++) {
-            JSONObject r = allReqs.optJSONObject(i);
-            if (r != null && (allRequests
-                    || Store.activeCode(this).equals(r.optString("code")))) reqs.put(r);
+        // Request opened from a notification goes first.
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < allReqs.length(); i++) {
+                JSONObject r = allReqs.optJSONObject(i);
+                if (r == null || !(allRequests
+                        || Store.activeCode(this).equals(r.optString("code")))) continue;
+                boolean focused = focusReqId.length() > 0
+                    && focusReqId.equals(r.optString("id"));
+                if ((pass == 0) == focused) reqs.put(r);
+            }
         }
         LinearLayout c = card();
         c.addView(text((allRequests ? "כל הבקשות הפתוחות"
@@ -3835,13 +4458,61 @@ public class MainActivity extends Activity {
             final String pkg = req.optString("pkg");
             final String label = req.optString("label");
             final String reqCode = req.optString("code", Store.activeCode(this));
-            c.addView(text(label + "  •  " + req.optString("device"), 17, INK, true));
+            boolean focused = focusReqId.length() > 0 && focusReqId.equals(reqId);
+            c.addView(text((focused ? "🔔 " : "") + label + "  •  "
+                + req.optString("device"), 17, focused ? PRIMARY : INK, true));
             String entered = req.optString("entered_code");
             boolean codeOk = req.optBoolean("code_ok");
+            boolean codeVerified = req.optBoolean("code_verified");
             if (entered.length() > 0) {
                 c.addView(text("קוד בקשה שהוזן: " + entered
-                    + (codeOk ? "  ✓ נכון" : "  ✗ שגוי!"),
-                    15, codeOk ? SUCCESS : DANGER, true));
+                    + (!codeVerified ? "  (טרם אומת מול המכשיר)"
+                        : codeOk ? "  ✓ נכון" : "  ✗ שגוי!"),
+                    15, codeOk && codeVerified ? SUCCESS : DANGER, true));
+            }
+
+            String reason = req.optString("reason");
+            if (reason.length() > 0)
+                c.addView(text("סיבה: " + reason, 15, MUTED, false));
+            // View-only link: app -> Google Play page, site -> the site itself.
+            // Opening it never approves anything.
+            if (pkg.startsWith("site:")) {
+                final String host = pkg.substring(5).trim().toLowerCase();
+                if (host.matches("[a-z0-9.-]+\\.[a-z]{2,}")) {
+                    Button bView = button("🌐 פתח את האתר: " + host, false);
+                    bView.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://" + host)));
+                            } catch (Exception e) {
+                                toast("אין דפדפן לפתיחת האתר");
+                            }
+                        }
+                    });
+                    c.addView(bView);
+                }
+            } else if (pkg.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+")) {
+                Button bView = button("▶️ ראה ב־Google Play: " + pkg, false);
+                bView.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        try {
+                            Intent play = new Intent(Intent.ACTION_VIEW,
+                                android.net.Uri.parse("market://details?id=" + pkg));
+                            play.setPackage("com.android.vending");
+                            startActivity(play);
+                        } catch (Exception e) {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(
+                                        "https://play.google.com/store/apps/details?id=" + pkg)));
+                            } catch (Exception e2) {
+                                toast("אין Google Play או דפדפן במכשיר");
+                            }
+                        }
+                    }
+                });
+                c.addView(bView);
             }
 
             if (pkg.length() == 0) {
@@ -3930,15 +4601,10 @@ public class MainActivity extends Activity {
                     }
                     if (!exists) white.put(value);
                     cfg.put(key, white);
+                    if ("whitelist_apps".equals(key))
+                        upsertCatalogExtra(cfg, value, label);
                     Store.saveGlobalConfig(MainActivity.this, cfg.toString());
-                    JSONObject o = new JSONObject();
-                    o.put("type", "config_global");
-                    o.put("config", cfg);
-                    new Thread(new Runnable() {
-                        public void run() {
-                            Mqtt.publish("shmira1/global-config", o.toString(), true);
-                        }
-                    }).start();
+                    Net.publishGlobalConfig(MainActivity.this, cfg);
         } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
         Store.removeRequest(this, reqId);
         Store.log(this, "אושר לכולם (רשימה לבנה): " + label);
@@ -4059,12 +4725,16 @@ public class MainActivity extends Activity {
         Button protOff = button("כבה הגנה מרחוק", false);
         protOff.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+              confirmDestructive("כיבוי הגנה מרחוק",
+                "לכבות את ההגנה במכשיר המוגן? כל האפליקציות ייפתחו.",
+                new Runnable() { public void run() {
                 try {
                     JSONObject o = Net.base(MainActivity.this, "protection");
                     o.put("on", false);
                     Net.publish(MainActivity.this, o);
                 } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
                 Store.log(MainActivity.this, "כיביתי הגנה מרחוק"); toast("נשלח: כיבוי הגנה ✓");
+                } });
             }
         });
         c.addView(protOff);
@@ -4072,11 +4742,32 @@ public class MainActivity extends Activity {
         Button lock = button("נעל את המכשיר עכשיו", false);
         lock.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                Net.publish(MainActivity.this, Net.base(MainActivity.this, "lock"));
-                Store.log(MainActivity.this, "שלחתי פקודת נעילה");
+                confirmDestructive("נעילת מכשיר",
+                    "לנעול את המכשיר המוגן עכשיו?",
+                    new Runnable() { public void run() {
+                        Net.publish(MainActivity.this, Net.base(MainActivity.this, "lock"));
+                        Store.log(MainActivity.this, "שלחתי פקודת נעילה");
+                        toast("נשלח: נעילה ✓");
+                    } });
             }
         });
         c.addView(lock);
+
+        Button adminRemoval = button("אישור כיבוי הגנה מהסרה במכשיר המוגן", false);
+        adminRemoval.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                confirmDestructive("אישור כיבוי הגנה מהסרה",
+                    "לאשר כיבוי של הגנה מהסרה? אחר כך יהיה אפשר להסיר את שמירה מהמכשיר המוגן.",
+                    new Runnable() { public void run() {
+                        Net.publish(MainActivity.this,
+                            Net.base(MainActivity.this, "admin_removal"));
+                        Store.log(MainActivity.this,
+                            "אישרתי כיבוי הגנה מהסרה מרחוק");
+                        toast("נשלח: אישור כיבוי הגנה מהסרה ✓");
+                    } });
+            }
+        });
+        c.addView(adminRemoval);
 
         root.addView(c);
     }
@@ -4291,6 +4982,21 @@ public class MainActivity extends Activity {
         return tile;
     }
 
+    /** Confirmation dialog before destructive actions. */
+    private void confirmDestructive(String title, String message,
+                                    final Runnable action) {
+        new android.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("כן, בצע", new android.content.DialogInterface.OnClickListener() {
+                public void onClick(android.content.DialogInterface d, int w) {
+                    action.run();
+                }
+            })
+            .setNegativeButton("ביטול", null)
+            .show();
+    }
+
     private void buildReset(LinearLayout root) {
         LinearLayout c = card();
         Button reset = button("איפוס — התחל מחדש ובחר צד", false);
@@ -4310,11 +5016,17 @@ public class MainActivity extends Activity {
                     toast("ההגנה פעילה — רק המפקח יכול לאפס או לכבות אותה");
                     return;
                 }
+                final Runnable confirmed = new Runnable() {
+                    public void run() {
+                        confirmDestructive("איפוס שמירה",
+                            "לאפס את האפליקציה ולהתחיל מחדש? ההגדרות והחיבור למכשירים יימחקו מהטלפון הזה.",
+                            doReset);
+                    }
+                };
                 if (Store.ROLE_PROTECTED.equals(Store.role(MainActivity.this))) {
-                    final Runnable r = doReset;
-                    requirePin(new PinCallback() { public void run() { r.run(); } });
+                    requirePin(new PinCallback() { public void run() { confirmed.run(); } });
                 } else {
-                    doReset.run();
+                    confirmed.run();
                 }
             }
         });

@@ -6,12 +6,22 @@ export PATH="$JAVA_HOME/bin:$PATH"
 SDK="$HOME/workspace/android-sdk"
 ANDROID_JAR="$SDK/platforms/android-35/android.jar"
 BUILD_TOOLS="$SDK/build-tools/35.0.0"
-VERSION_NAME="4.19"
+VERSION_NAME="4.28"
+VERSION_CODE=166  # single version source: name+code here only
 OUT="$HOME/workspace/your_files/Shmira-$VERSION_NAME.apk"
 WORK="build"
 # keep the version in the launcher name + in-app header in sync
 sed -i -E "s/android:label=\"[^\"]*\"/android:label=\"שמירה $VERSION_NAME\"/" AndroidManifest.xml
 sed -i -E "s/static final String VERSION = \"[^\"]*\"/static final String VERSION = \"$VERSION_NAME\"/" src/com/shmira/app/MainActivity.java
+# Signing password lives only in .secrets/signing.properties (not in Git).
+if [ -z "${KEYSTORE_PASSWORD:-}" ] && [ -f .secrets/signing.properties ]; then
+  KEYSTORE_PASSWORD=$(sed -n 's/^storePassword=//p' .secrets/signing.properties | head -1)
+fi
+if [ -z "${KEYSTORE_PASSWORD:-}" ]; then
+  echo "Missing signing password: create .secrets/signing.properties with storePassword=... (see README)" >&2
+  exit 1
+fi
+python3 tools/gen-registry.py --check
 rm -rf "$WORK"
 mkdir -p "$WORK/classes" "$WORK/dex" "$(dirname "$OUT")"
 
@@ -60,8 +70,8 @@ done
   -A assets \
   --min-sdk-version 26 \
   --target-sdk-version 35 \
-  --version-code 157 \
-  --version-name 4.19 \
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME" \
   -o "$WORK/unsigned.apk"
 
 (cd "$WORK/dex" && zip -q ../unsigned.apk classes.dex)
@@ -72,15 +82,18 @@ if [ ! -f release.keystore ]; then
     -keystore release.keystore \
     -alias shmira \
     -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass shmira-prototype -keypass shmira-prototype \
+    -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
     -dname "CN=Shmira, O=Eyal, C=IL"
 fi
 
 "$BUILD_TOOLS/apksigner" sign \
+  --v1-signing-enabled true \
+  --v2-signing-enabled true \
+  --v3-signing-enabled true \
   --ks release.keystore \
   --ks-key-alias shmira \
-  --ks-pass pass:shmira-prototype \
-  --key-pass pass:shmira-prototype \
+  --ks-pass "pass:$KEYSTORE_PASSWORD" \
+  --key-pass "pass:$KEYSTORE_PASSWORD" \
   --out "$OUT" \
   "$WORK/aligned.apk"
 

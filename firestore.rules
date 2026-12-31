@@ -1,0 +1,271 @@
+rules_version = '2';
+// שמירה — חוקי Firestore מוקשחים (31.12.2026).
+// הזמנות לא ניתנות לרישום (get לפי גיבוב בלבד), יצירת מכשיר קשורה
+// להזמנה שנשרפה, בקשות/אירועים רק ממכשיר של השולח עם שדות מוגבלים,
+// פקודות רק ממפקח מורשה עם מבנה מוגבל. בלי Blaze/Functions אין
+// הגבלת קצב אמיתית בשרת — ההגבלה בצד לקוח + שדות/גודל כאן.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string;
+    }
+    function myEmail() { return request.auth.token.email; }
+    function isMain() {
+      return signedIn() && myEmail() == 'eyalyagen123@gmail.com';
+    }
+    function supDoc() {
+      return get(/databases/$(database)/documents/supervisors/$(myEmail()));
+    }
+    function isSupervisor() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/supervisors/$(myEmail()));
+    }
+    function canSupervise(code) {
+      return isMain()
+        || (isSupervisor() && code is string
+            && code in supDoc().data.get('devices', []));
+    }
+    function onlyChanged(fields) {
+      return request.resource.data.diff(resource.data)
+        .affectedKeys().hasOnly(fields);
+    }
+    function strMax(v, n) { return v is string && v.size() <= n; }
+    function optStr(d, k, n) { return !(k in d) || strMax(d[k], n); }
+    function freshTs(ts) {
+      return ts is number
+        && ts <= request.time.toMillis() + 3600000
+        && ts >= request.time.toMillis() - 7 * 24 * 3600000;
+    }
+    function ownsDevice(code) {
+      return code is string
+        && exists(/databases/$(database)/documents/devices/$(code))
+        && get(/databases/$(database)/documents/devices/$(code))
+             .data.email == myEmail();
+    }
+    function inviteDoc(hash) {
+      return get(/databases/$(database)/documents/config/$( 'invite-' + hash)).data;
+    }
+
+    match /supervisors/{supEmail} {
+      allow get: if isMain() || (signedIn() && myEmail() == supEmail);
+      allow list: if isMain();
+      allow create: if isMain() || (signedIn() && myEmail() == supEmail
+        && request.resource.data.keys().hasOnly(
+             ['email', 'main', 'devices', 'invite_hash', 'status', 'created_ts'])
+        && request.resource.data.email == supEmail
+        && request.resource.data.devices is list
+        && request.resource.data.devices.size() <= 500
+        && request.resource.data.invite_hash is string
+        && exists(/databases/$(database)/documents/config/$( 'invite-' + request.resource.data.invite_hash))
+        && inviteDoc(request.resource.data.invite_hash).kind == 'supervisor'
+        && inviteDoc(request.resource.data.invite_hash).status == 'used'
+        && inviteDoc(request.resource.data.invite_hash).used_by == supEmail
+        && inviteDoc(request.resource.data.invite_hash).main == request.resource.data.main
+        && inviteDoc(request.resource.data.invite_hash).devices == request.resource.data.devices);
+      allow update, delete: if isMain();
+    }
+
+    match /sessions/{email} {
+      allow get: if isMain() || (signedIn() && myEmail() == email);
+      allow list: if isMain();
+      allow create, update: if signedIn() && myEmail() == email
+        && request.resource.data.keys().hasOnly(
+             ['email', 'token', 'device_id', 'code', 'role', 'ts'])
+        && request.resource.data.email == email
+        && strMax(request.resource.data.get('token', ''), 100);
+      allow delete: if isMain() || (signedIn() && myEmail() == email);
+    }
+
+    match /events/{id} {
+      allow get: if isMain() || canSupervise(resource.data.device_code)
+        || (signedIn() && resource.data.email == myEmail());
+      allow list: if isMain() || canSupervise(resource.data.device_code);
+      allow create: if signedIn()
+        && request.resource.data.email == myEmail()
+        && ownsDevice(request.resource.data.device_code)
+        && request.resource.data.type in
+             ['blocked', 'installing', 'installed_ok', 'installed_blocked',
+              'play_closed', 'protection_off', 'accessibility_off',
+              'admin_disable_requested', 'admin_off', 'admin_on',
+              'protection_restored', 'ack']
+        && request.resource.data.status == 'new'
+        && freshTs(request.resource.data.ts)
+        && request.resource.data.keys().hasOnly(
+             ['v', 'id', 'from', 'type', 'ts', 'pkg', 'label', 'device',
+              'owner', 'phone', 'username', 'device_code', 'email',
+              'status', 'text', 'ok', 'cmd_id', 'protection',
+              'accessibility', 'device_admin', 'device_id',
+              'app_version'])
+        && optStr(request.resource.data, 'label', 500)
+        && optStr(request.resource.data, 'pkg', 200)
+        && optStr(request.resource.data, 'text', 1000)
+        && optStr(request.resource.data, 'device', 200)
+        && optStr(request.resource.data, 'owner', 200);
+      allow update: if isMain()
+        || (canSupervise(resource.data.device_code)
+            && onlyChanged(['status', 'handled_ts']));
+      allow delete: if isMain();
+    }
+
+    match /devices/{code} {
+      allow get: if isMain() || canSupervise(code)
+        || (signedIn() && resource.data.email == myEmail());
+      allow list: if isMain();
+      // Self-creation tied to a burned user invite: subscription length
+      // comes from the invite, never from the client alone.
+      allow create: if isMain() || (signedIn()
+        && request.resource.data.email == myEmail()
+        && request.resource.data.code == code
+        && request.resource.data.keys().hasOnly(
+             ['code', 'name', 'phone', 'email', 'model', 'device_id',
+              'ts', 'session_token', 'main', 'protection', 'expires',
+              'registered', 'invite_hash', 'req_code_hash', 'status_ts',
+              'accessibility', 'device_admin', 'app_version',
+              'temp_all_until', 'apps_json', 'apps_ts'])
+        && optStr(request.resource.data, 'name', 200)
+        && optStr(request.resource.data, 'phone', 30)
+        && optStr(request.resource.data, 'model', 200)
+        && optStr(request.resource.data, 'apps_json', 300000)
+        && request.resource.data.invite_hash is string
+        && exists(/databases/$(database)/documents/config/$( 'invite-' + request.resource.data.invite_hash))
+        && inviteDoc(request.resource.data.invite_hash).kind == 'user'
+        && inviteDoc(request.resource.data.invite_hash).status == 'used'
+        && inviteDoc(request.resource.data.invite_hash).used_by == myEmail()
+        && inviteDoc(request.resource.data.invite_hash).main == request.resource.data.main
+        && (
+          (inviteDoc(request.resource.data.invite_hash).get('days', 0) == 0
+            && request.resource.data.get('expires', 0) == 0)
+          || (inviteDoc(request.resource.data.invite_hash).get('days', 0) > 0
+            && request.resource.data.get('expires', 0) is number
+            && request.resource.data.expires
+                 <= inviteDoc(request.resource.data.invite_hash).ts
+                    + inviteDoc(request.resource.data.invite_hash).days * 86400
+                    + 86400
+            && request.resource.data.expires
+                 > request.time.toMillis() / 1000 - 86400)
+        ));
+      allow update: if isMain()
+        || (signedIn() && resource.data.email == myEmail()
+            && request.resource.data.email == resource.data.email
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['name', 'phone', 'model', 'device_id', 'ts',
+                          'session_token', 'protection', 'req_code_hash',
+                          'status_ts', 'accessibility', 'device_admin',
+                          'app_version', 'temp_all_until', 'apps_json',
+                          'apps_ts', 'email'])
+            && optStr(request.resource.data, 'apps_json', 300000))
+        || (canSupervise(code)
+            && request.resource.data.email == resource.data.email
+            && request.resource.data.main == resource.data.main
+            && request.resource.data.code == resource.data.code
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['invite_hash'])
+            && request.resource.data.get('expires', 0) is number
+            && request.resource.data.get('expires', 0)
+                 <= request.time.toMillis() / 1000 + 366 * 86400);
+      allow delete: if isMain();
+    }
+
+    match /requests/{id} {
+      allow get: if isMain() || canSupervise(resource.data.device_code)
+        || (signedIn() && resource.data.email == myEmail());
+      allow list: if isMain() || canSupervise(resource.data.device_code);
+      // Legacy code_ok tolerated but ignored by supervisors, who verify
+      // entered_code against devices.req_code_hash.
+      allow create: if signedIn()
+        && request.resource.data.email == myEmail()
+        && ownsDevice(request.resource.data.device_code)
+        && request.resource.data.type == 'request'
+        && request.resource.data.status == 'pending'
+        && freshTs(request.resource.data.ts)
+        && request.resource.data.keys().hasOnly(
+             ['v', 'id', 'from', 'type', 'ts', 'req_id', 'pkg', 'label',
+              'device', 'owner', 'name', 'phone', 'username',
+              'entered_code', 'code_entered', 'code_ok', 'reason',
+              'status', 'email', 'device_code'])
+        && optStr(request.resource.data, 'label', 500)
+        && optStr(request.resource.data, 'pkg', 300)
+        && optStr(request.resource.data, 'reason', 1000)
+        && optStr(request.resource.data, 'entered_code', 32)
+        && optStr(request.resource.data, 'owner', 200)
+        && optStr(request.resource.data, 'device', 200);
+      allow update: if isMain()
+        || (canSupervise(resource.data.device_code)
+            && onlyChanged(['status', 'handled_ts']));
+      allow delete: if isMain();
+    }
+
+    match /commands/{id} {
+      allow get: if isMain() || canSupervise(resource.data.device_code)
+        || (signedIn() && resource.data.email == myEmail());
+      allow list: if isMain()
+        || (signedIn() && resource.data.email == myEmail())
+        || canSupervise(resource.data.device_code);
+      allow create: if (isMain()
+          || (isSupervisor()
+              && request.resource.data.from_email == myEmail()
+              && canSupervise(request.resource.data.device_code)))
+        && request.resource.data.type in
+             ['sync_request', 'set_expiry', 'set_app', 'temp_app',
+              'temp_all', 'protection', 'set_pin', 'lock', 'config',
+              'message', 'deny', 'admin_removal']
+        && request.resource.data.status == 'sent'
+        && freshTs(request.resource.data.ts)
+        && request.resource.data.keys().hasOnly(
+             ['v', 'id', 'from', 'type', 'ts', 'pkg', 'allow', 'minutes',
+              'on', 'pin', 'expires', 'title', 'body', 'req_id', 'label',
+              'approved', 'config', 'device_code', 'status', 'from_email',
+              'email'])
+        && optStr(request.resource.data, 'pkg', 200)
+        && optStr(request.resource.data, 'pin', 32)
+        && optStr(request.resource.data, 'title', 200)
+        && optStr(request.resource.data, 'body', 2000)
+        && optStr(request.resource.data, 'label', 500)
+        && request.resource.data.get('minutes', 0) is number
+        && request.resource.data.get('minutes', 0) >= 0
+        && request.resource.data.get('minutes', 0) <= 7 * 24 * 60
+        && request.resource.data.get('expires', 0) is number
+        && request.resource.data.get('expires', 0)
+             <= request.time.toMillis() / 1000 + 366 * 86400
+        && exists(/databases/$(database)/documents/devices/$(request.resource.data.device_code))
+        && get(/databases/$(database)/documents/devices/$(request.resource.data.device_code))
+             .data.email == request.resource.data.email;
+      allow update: if isMain()
+        || (signedIn() && resource.data.email == myEmail()
+            && onlyChanged(['status', 'handled_ts']));
+      allow delete: if isMain();
+    }
+
+    match /config/global {
+      allow get: if signedIn();
+      allow list: if isMain();
+      allow write: if isMain();
+    }
+
+    match /config/{doc} {
+      // Invites: point-get by hash only — never list/enumerate.
+      allow get: if signedIn() && doc != 'global';
+      allow list: if isMain();
+      allow create: if isMain()
+        && request.resource.data.keys().hasOnly(
+             ['kind', 'main', 'ts', 'days', 'status', 'devices'])
+        && request.resource.data.kind in ['user', 'supervisor']
+        && request.resource.data.status == 'active'
+        && request.resource.data.days is number
+        && request.resource.data.days >= 0
+        && request.resource.data.days <= 365;
+      allow delete: if isMain();
+      allow update: if isMain()
+        || (signedIn() && doc != 'global'
+            && resource.data.status != 'used'
+            && request.resource.data.status == 'used'
+            && request.resource.data.used_by == myEmail()
+            && onlyChanged(['status', 'used_by', 'used_ts']));
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

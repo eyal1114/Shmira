@@ -19,6 +19,23 @@ public class GuardAccessibilityService extends AccessibilityService {
     private String lastBlockedPkg = "";
     private long lastBlockedAt = 0;
 
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        // Accessibility came back: restore the full protection layer
+        // automatically (service, status, supervisor notification).
+        GuardService.restoreProtection(this, "accessibility_on");
+    }
+
+    public boolean onUnbind(Intent intent) {
+        // Turned off in Settings (that screen is not blocked): alert
+        // the supervisor immediately instead of waiting for a poll.
+        if (Store.ROLE_PROTECTED.equals(Store.role(this))
+                && Store.protectionOn(this))
+            GuardService.sendTamperEvent(this, "accessibility_off",
+                "הנגישות של שמירה כובתה במכשיר");
+        return super.onUnbind(intent);
+    }
+
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getPackageName() == null) return;
         if (!Store.ROLE_PROTECTED.equals(Store.role(this))) return;
@@ -39,13 +56,14 @@ public class GuardAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // Settings guard: block accessibility / device-admin pages while protected
-        if ((pkg.equals("com.android.settings") || pkg.equals("com.samsung.android.settings"))
+        // Settings guard: basic settings are open on every vendor, but
+        // sensitive screens (device admin, uninstall,
+        // VPN, developer options...) stay blocked while protected.
+        if (Store.isBasicSettingsPackage(pkg)
                 && Store.tempAllUntil(this) <= System.currentTimeMillis()) {
             String cls = event.getClassName() != null
-                ? event.getClassName().toString().toLowerCase() : "";
-            if (cls.contains("accessibility") || cls.contains("deviceadmin")
-                    || cls.contains("device_admin")) {
+                ? event.getClassName().toString() : "";
+            if (Store.isSensitiveSettingsScreen(cls)) {
                 block(pkg);
                 return;
             }

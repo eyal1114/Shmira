@@ -12,8 +12,8 @@ import java.net.URL;
 
 /** Firebase Authentication (email/password) over REST — no SDK dependency. */
 public class Fb {
-    static final String API_KEY = "AIzaSyDlUvQvIhq7NSRetnHvdNjMbW-pIWUj_nI";
-    static final String PROJECT = "shmira-936c9";
+    static final String API_KEY = Registry.FIREBASE_API_KEY;
+    static final String PROJECT = Registry.FIREBASE_PROJECT;
     private static final String BASE = "https://identitytoolkit.googleapis.com/v1/accounts:";
 
     public interface Callback { void done(boolean ok, String message); }
@@ -23,7 +23,30 @@ public class Fb {
     }
     public static String uid(Context c) { return prefs(c).getString("uid", ""); }
     public static String email(Context c) { return prefs(c).getString("email", ""); }
-    public static String idToken(Context c) { return prefs(c).getString("id_token", ""); }
+    /** Tokens are Keystore-encrypted at rest (SecureStore); legacy
+     *  plaintext values are migrated on first read. */
+    public static String idToken(Context c) {
+        String stored = prefs(c).getString("id_token", "");
+        String plain = SecureStore.decrypt(stored);
+        if (plain.length() > 0 && !SecureStore.isEncrypted(stored))
+            prefs(c).edit().putString("id_token",
+                SecureStore.encrypt(plain)).apply();
+        return plain;
+    }
+    public static String refreshToken(Context c) {
+        String stored = prefs(c).getString("refresh_token", "");
+        String plain = SecureStore.decrypt(stored);
+        if (plain.length() > 0 && !SecureStore.isEncrypted(stored))
+            prefs(c).edit().putString("refresh_token",
+                SecureStore.encrypt(plain)).apply();
+        return plain;
+    }
+    public static void saveTokens(Context c, String idToken, String refresh) {
+        prefs(c).edit()
+            .putString("id_token", SecureStore.encrypt(idToken))
+            .putString("refresh_token", SecureStore.encrypt(refresh))
+            .apply();
+    }
     public static boolean signedIn(Context c) { return uid(c).length() > 0; }
     public static void signOut(Context c) { prefs(c).edit().clear().apply(); }
 
@@ -31,8 +54,9 @@ public class Fb {
         prefs(c).edit()
             .putString("uid", r.optString("localId"))
             .putString("email", email)
-            .putString("id_token", r.optString("idToken"))
-            .putString("refresh_token", r.optString("refreshToken"))
+            .putString("id_token", SecureStore.encrypt(r.optString("idToken")))
+            .putString("refresh_token",
+                SecureStore.encrypt(r.optString("refreshToken")))
             .apply();
     }
 
@@ -101,8 +125,7 @@ public class Fb {
         auth(c, "signInWithPassword", email, pass, cb);
     }
 
-    public static final String WEB_CLIENT_ID =
-        "166293964604-7img721fof61s3jmebuo2evbld1ijjne.apps.googleusercontent.com";
+    public static final String WEB_CLIENT_ID = Registry.WEB_CLIENT_ID;
     public static String displayName(Context c) { return prefs(c).getString("name", ""); }
 
     /** Exchange a Google ID token for a Firebase session. */

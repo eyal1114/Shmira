@@ -1,0 +1,1968 @@
+{
+ "_note": "מקור אחד לשמירה: קטלוג, פתוח-לכתחילה, אתרי דפדפן, קטגוריות וקבועים. ערוך כאן בלבד והרץ: python3 tools/gen-registry.py (בדיקה בלי שינוי: --check). לא לערוך ידנית בלוקים מסומנים GENERATED.",
+ "constants": {
+  "main_email": "eyalyagen123@gmail.com",
+  "hosting_base": "https://shmira-936c9.web.app",
+  "firebase": {
+   "project_id": "shmira-936c9",
+   "project_number": "166293964604",
+   "auth_domain": "shmira-936c9.firebaseapp.com",
+   "storage_bucket": "shmira-936c9.firebasestorage.app",
+   "messaging_sender_id": "166293964604",
+   "web_app_id": "1:166293964604:web:a4e2bd695007d75805c039",
+   "android_app_id": "1:166293964604:android:452bbe93d3e5180c05c039",
+   "package_name": "com.shmira.app",
+   "web_api_key": "AIzaSyCpNzmbBMioO96l8UmZPb8vVYqETfvIt-g",
+   "android_api_key": "AIzaSyDlUvQvIhq7NSRetnHvdNjMbW-pIWUj_nI",
+   "web_client_id": "166293964604-7img721fof61s3jmebuo2evbld1ijjne.apps.googleusercontent.com",
+   "android_client_id": "166293964604-u34t4e2oq42hi4c8ilqs7q6b3s5cdqu7.apps.googleusercontent.com",
+   "certificate_hash": "8fee8f4f840df4cb2541819f93c357db11375ba8"
+  },
+  "design_defaults": {
+   "primary": "#1d4ed8",
+   "success": "#047857",
+   "bg": "#f8fafc",
+   "card": "#ffffff",
+   "ink": "#0f172a",
+   "app_name": "שמירה",
+   "status_text": "המכשיר מוגן ופעיל",
+   "plan_name": "מורחב"
+  },
+  "profiles": {
+   "basic": {
+    "label": "בסיסי",
+    "packages": [
+     "com.whatsapp",
+     "com.waze",
+     "com.google.android.dialer",
+     "com.android.settings"
+    ]
+   },
+   "strict": {
+    "label": "מחמיר",
+    "packages": [
+     "com.google.android.dialer",
+     "com.android.settings"
+    ]
+   },
+   "expanded": {
+    "label": "מורחב",
+    "packages": "ALL_BASIC_OPEN"
+   }
+  },
+  "subscription_durations": [
+   {
+    "days": 7,
+    "label": "שבוע (7 ימים)"
+   },
+   {
+    "days": 30,
+    "label": "חודש (30 יום)"
+   },
+   {
+    "days": 90,
+    "label": "3 חודשים (90 יום)"
+   },
+   {
+    "days": 365,
+    "label": "שנה (365 יום)"
+   },
+   {
+    "days": 0,
+    "label": "ללא הגבלה"
+   }
+  ]
+ },
+ "catalog": [
+  {
+   "name": "וואטסאפ",
+   "pkg": "com.whatsapp",
+   "category": "תקשורת",
+   "desc": "הודעות ושיחות",
+   "icon": "💬",
+   "open": true,
+   "aliases": [
+    "WhatsApp",
+    "וואטסאפ"
+   ]
+  },
+  {
+   "name": "Gmail",
+   "pkg": "com.google.android.gm",
+   "category": "תקשורת",
+   "desc": "דואר אלקטרוני",
+   "icon": "✉️",
+   "open": true,
+   "aliases": [
+    "Gmail"
+   ]
+  },
+  {
+   "name": "Zoom",
+   "pkg": "us.zoom.videomeetings",
+   "category": "תקשורת",
+   "desc": "פגישות וידאו",
+   "icon": "🎥",
+   "open": true,
+   "aliases": [
+    "Zoom"
+   ]
+  },
+  {
+   "name": "Google Meet",
+   "pkg": "com.google.android.apps.tachyon",
+   "category": "תקשורת",
+   "desc": "שיחות וידאו",
+   "icon": "📹",
+   "open": true,
+   "aliases": [
+    "Meet"
+   ]
+  },
+  {
+   "name": "Waze",
+   "pkg": "com.waze",
+   "category": "ניווט ותחבורה",
+   "desc": "ניווט בנהיגה",
+   "icon": "🚗",
+   "open": true,
+   "aliases": [
+    "Waze"
+   ]
+  },
+  {
+   "name": "מפות Google",
+   "pkg": "com.google.android.apps.maps",
+   "category": "ניווט ותחבורה",
+   "desc": "מפות וניווט",
+   "icon": "🗺️",
+   "open": true,
+   "aliases": [
+    "Maps",
+    "מפות"
+   ]
+  },
+  {
+   "name": "Moovit",
+   "pkg": "com.tranzmate",
+   "category": "ניווט ותחבורה",
+   "desc": "תחבורה ציבורית",
+   "icon": "🚌",
+   "open": true,
+   "aliases": [
+    "Moovit",
+    "מוביט"
+   ]
+  },
+  {
+   "name": "פנגו",
+   "pkg": "com.unicell.pangoandroid",
+   "category": "ניווט ותחבורה",
+   "desc": "חניה ותשלומי דרך",
+   "icon": "🅿️",
+   "open": true,
+   "aliases": [
+    "Pango",
+    "פנגו"
+   ]
+  },
+  {
+   "name": "Cello",
+   "pkg": "air.com.cellogroup.Cellopark",
+   "category": "ניווט ותחבורה",
+   "desc": "חניה ושירותי דרך",
+   "icon": "🅿️",
+   "open": true,
+   "aliases": [
+    "Cello",
+    "סלו"
+   ]
+  },
+  {
+   "name": "רב־פס",
+   "pkg": "co.hopon.client",
+   "category": "ניווט ותחבורה",
+   "desc": "תשלום בתחבורה ציבורית",
+   "icon": "🎫",
+   "open": true,
+   "aliases": [
+    "HopOn",
+    "רב-פס",
+    "רב־פס"
+   ]
+  },
+  {
+   "name": "רב־קו",
+   "pkg": "com.pcentra.ravkavonlinemobile",
+   "category": "ניווט ותחבורה",
+   "desc": "טעינת רב־קו",
+   "icon": "💳",
+   "open": true,
+   "aliases": [
+    "Rav-Kav",
+    "רב-קו",
+    "רב־קו"
+   ]
+  },
+  {
+   "name": "Gett",
+   "pkg": "com.gettaxi.android",
+   "category": "ניווט ותחבורה",
+   "desc": "הזמנת מונית",
+   "icon": "🚕",
+   "open": true,
+   "aliases": [
+    "Gett",
+    "גט"
+   ]
+  },
+  {
+   "name": "בנק לאומי",
+   "pkg": "com.leumi.leumiwallet",
+   "category": "בנקים",
+   "desc": "ניהול חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": [
+    "Leumi",
+    "לאומי"
+   ]
+  },
+  {
+   "name": "בנק הפועלים",
+   "pkg": "com.ideomobile.hapoalim",
+   "category": "בנקים",
+   "desc": "ניהול חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": [
+    "Hapoalim",
+    "הפועלים"
+   ]
+  },
+  {
+   "name": "בנק דיסקונט",
+   "pkg": "com.ideomobile.discount",
+   "category": "בנקים",
+   "desc": "ניהול חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": [
+    "Discount",
+    "דיסקונט"
+   ]
+  },
+  {
+   "name": "מזרחי טפחות",
+   "pkg": "com.MizrahiTefahot.nh",
+   "category": "בנקים",
+   "desc": "ניהול חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": [
+    "Mizrahi",
+    "מזרחי"
+   ]
+  },
+  {
+   "name": "כללית",
+   "pkg": "clalit.android",
+   "category": "בריאות",
+   "desc": "קופת חולים כללית",
+   "icon": "🏥",
+   "open": true,
+   "aliases": [
+    "Clalit",
+    "כללית"
+   ]
+  },
+  {
+   "name": "מכבי",
+   "pkg": "com.ideomobile.maccabi",
+   "category": "בריאות",
+   "desc": "מכבי שירותי בריאות",
+   "icon": "🏥",
+   "open": true,
+   "aliases": [
+    "Maccabi",
+    "מכבי"
+   ]
+  },
+  {
+   "name": "מאוחדת",
+   "pkg": "org.meuhedet.android",
+   "category": "בריאות",
+   "desc": "קופת חולים מאוחדת",
+   "icon": "🏥",
+   "open": true,
+   "aliases": [
+    "Meuhedet",
+    "מאוחדת"
+   ]
+  },
+  {
+   "name": "לאומית",
+   "pkg": "leumit.mobile",
+   "category": "בריאות",
+   "desc": "לאומית שירותי בריאות",
+   "icon": "🏥",
+   "open": true,
+   "aliases": [
+    "Leumit",
+    "לאומית"
+   ]
+  },
+  {
+   "name": "MyGov",
+   "pkg": "com.govil.mygov",
+   "category": "ממשלה ושירותים",
+   "desc": "אזור אישי ממשלתי",
+   "icon": "🏛️",
+   "open": true,
+   "aliases": [
+    "MyGov"
+   ]
+  },
+  {
+   "name": "פיקוד העורף",
+   "pkg": "com.alert.meserhadash",
+   "category": "ממשלה ושירותים",
+   "desc": "התרעות חירום",
+   "icon": "🚨",
+   "open": true,
+   "aliases": [
+    "פיקוד העורף",
+    "Home Front"
+   ]
+  },
+  {
+   "name": "Sefaria",
+   "pkg": "org.sefaria.sefaria",
+   "category": "תורה ויהדות",
+   "desc": "ספריית קודש: תנ״ך, משנה, גמרא ועוד",
+   "icon": "📖",
+   "open": true,
+   "aliases": [
+    "Sefaria",
+    "ספריא"
+   ]
+  },
+  {
+   "name": "תרגום Google",
+   "pkg": "com.google.android.apps.translate",
+   "category": "כלים",
+   "desc": "תרגום שפות",
+   "icon": "🌐",
+   "open": true,
+   "aliases": [
+    "Translate",
+    "תרגום"
+   ]
+  },
+  {
+   "name": "Google Drive",
+   "pkg": "com.google.android.apps.docs",
+   "category": "כלים",
+   "desc": "קבצים ומסמכים",
+   "icon": "📁",
+   "open": false,
+   "aliases": [
+    "Drive"
+   ]
+  },
+  {
+   "name": "יומן Google",
+   "pkg": "com.google.android.calendar",
+   "category": "כלים",
+   "desc": "לוח שנה",
+   "icon": "📅",
+   "open": true,
+   "aliases": [
+    "Calendar",
+    "יומן"
+   ]
+  },
+  {
+   "name": "שעון",
+   "pkg": "com.google.android.deskclock",
+   "category": "כלים",
+   "desc": "שעון מעורר וטיימר",
+   "icon": "⏰",
+   "open": true,
+   "aliases": [
+    "Clock",
+    "שעון"
+   ]
+  },
+  {
+   "name": "מחשבון",
+   "pkg": "com.google.android.calculator",
+   "category": "כלים",
+   "desc": "מחשבון",
+   "icon": "🧮",
+   "open": true,
+   "aliases": [
+    "Calculator",
+    "מחשבון"
+   ]
+  },
+  {
+   "name": "תמונות Google",
+   "pkg": "com.google.android.apps.photos",
+   "category": "כלים",
+   "desc": "גלריית תמונות",
+   "icon": "🖼️",
+   "open": true,
+   "aliases": [
+    "Photos",
+    "תמונות"
+   ]
+  },
+  {
+   "name": "Outlook",
+   "pkg": "com.microsoft.office.outlook",
+   "category": "תקשורת",
+   "desc": "דואר",
+   "icon": "✉️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Teams",
+   "pkg": "com.microsoft.teams",
+   "category": "תקשורת",
+   "desc": "פגישות",
+   "icon": "🎥",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "רכבת ישראל",
+   "pkg": "com.moblin.israeltrain",
+   "category": "ניווט ותחבורה",
+   "desc": "רכבות",
+   "icon": "🚆",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "אגד",
+   "pkg": "com.egged.egg",
+   "category": "ניווט ותחבורה",
+   "desc": "אוטובוסים",
+   "icon": "🚌",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Yango",
+   "pkg": "com.yandex.yango",
+   "category": "ניווט ותחבורה",
+   "desc": "מוניות",
+   "icon": "🚕",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "אל על",
+   "pkg": "il.co.elal.mobile",
+   "category": "ניווט ותחבורה",
+   "desc": "טיסות",
+   "icon": "✈️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "ישראייר",
+   "pkg": "co.pushapp.israir",
+   "category": "ניווט ותחבורה",
+   "desc": "טיסות",
+   "icon": "✈️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "בנק הבינלאומי",
+   "pkg": "com.fibi.nativeapp",
+   "category": "בנקים",
+   "desc": "חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "בנק ירושלים",
+   "pkg": "com.bankjerusalem",
+   "category": "בנקים",
+   "desc": "חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Bit",
+   "pkg": "com.bnhp.payments.paymentsapp",
+   "category": "בנקים",
+   "desc": "תשלומים",
+   "icon": "💸",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "PayBox",
+   "pkg": "com.payboxapp",
+   "category": "בנקים",
+   "desc": "תשלומים",
+   "icon": "💸",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מקס",
+   "pkg": "com.ideomobile.leumicard",
+   "category": "בנקים",
+   "desc": "כרטיס אשראי",
+   "icon": "💳",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "ישראכרט",
+   "pkg": "com.isracard.hatavot",
+   "category": "בנקים",
+   "desc": "כרטיס אשראי",
+   "icon": "💳",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מד״א",
+   "pkg": "il.org.mda.mymada",
+   "category": "בריאות",
+   "desc": "חירום",
+   "icon": "🚑",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "דואר ישראל",
+   "pkg": "com.israelpost.israelpost",
+   "category": "ממשלה ושירותים",
+   "desc": "דואר",
+   "icon": "📮",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "חברת החשמל",
+   "pkg": "com.ewavemobile.electriccompany",
+   "category": "ממשלה ושירותים",
+   "desc": "חשמל",
+   "icon": "⚡",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "בזק",
+   "pkg": "il.co.bezeq.my",
+   "category": "ממשלה ושירותים",
+   "desc": "תקשורת",
+   "icon": "📞",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "הידברות",
+   "pkg": "net.linnovate.hidabroot",
+   "category": "תורה ויהדות",
+   "desc": "תוכן תורני",
+   "icon": "📖",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "ערוץ 7",
+   "pkg": "inn.co.il",
+   "category": "תורה ויהדות",
+   "desc": "חדשות",
+   "icon": "📰",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "כיכר השבת",
+   "pkg": "kikar.hashabat",
+   "category": "תורה ויהדות",
+   "desc": "חדשות חרדיות",
+   "icon": "📰",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "בחדרי חרדים",
+   "pkg": "co.bhol.app",
+   "category": "תורה ויהדות",
+   "desc": "חדשות חרדיות",
+   "icon": "📰",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "דף יומי",
+   "pkg": "com.mogy.dafyomi",
+   "category": "תורה ויהדות",
+   "desc": "לימוד גמרא",
+   "icon": "📖",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "תהילים",
+   "pkg": "com.tehilim.book",
+   "category": "תורה ויהדות",
+   "desc": "תהילים",
+   "icon": "📖",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "סידור",
+   "pkg": "com.rustybrick.siddur",
+   "category": "תורה ויהדות",
+   "desc": "תפילה",
+   "icon": "📖",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "זמני היום",
+   "pkg": "com.gindin.zmanim.android",
+   "category": "תורה ויהדות",
+   "desc": "זמנים",
+   "icon": "🕐",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "לוח עברי",
+   "pkg": "com.iend.hebrewcalendar",
+   "category": "תורה ויהדות",
+   "desc": "לוח שנה עברי",
+   "icon": "📅",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "חב״ד",
+   "pkg": "org.chabad.mobile.he",
+   "category": "תורה ויהדות",
+   "desc": "תוכן חב״ד",
+   "icon": "📖",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Docs",
+   "pkg": "com.google.android.apps.docs.editors.docs",
+   "category": "כלים",
+   "desc": "מסמכים",
+   "icon": "📄",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Sheets",
+   "pkg": "com.google.android.apps.docs.editors.sheets",
+   "category": "כלים",
+   "desc": "גיליונות",
+   "icon": "📊",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Keep",
+   "pkg": "com.google.android.keep",
+   "category": "כלים",
+   "desc": "פתקים",
+   "icon": "📝",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Adobe PDF",
+   "pkg": "com.adobe.reader",
+   "category": "כלים",
+   "desc": "PDF",
+   "icon": "📕",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Word",
+   "pkg": "com.microsoft.office.word",
+   "category": "כלים",
+   "desc": "מסמכים",
+   "icon": "📄",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Excel",
+   "pkg": "com.microsoft.office.excel",
+   "category": "כלים",
+   "desc": "גיליונות",
+   "icon": "📊",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מזג אוויר",
+   "pkg": "com.accuweather.android",
+   "category": "כלים",
+   "desc": "תחזית",
+   "icon": "🌤️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "סורק",
+   "pkg": "com.gamma.scan",
+   "category": "כלים",
+   "desc": "סריקת מסמכים",
+   "icon": "📷",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "שופרסל",
+   "pkg": "com.Shufersal",
+   "category": "קניות",
+   "desc": "סופרמרקט",
+   "icon": "🛒",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "רמי לוי",
+   "pkg": "com.superup.ramilevy",
+   "category": "קניות",
+   "desc": "סופרמרקט",
+   "icon": "🛒",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "וולט",
+   "pkg": "com.wolt.android",
+   "category": "קניות",
+   "desc": "משלוחי מזון",
+   "icon": "🍔",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "תן ביס",
+   "pkg": "com.tenbis.tbapp",
+   "category": "קניות",
+   "desc": "משלוחי מזון",
+   "icon": "🍔",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מרכנתיל",
+   "pkg": "com.mercantile.bank",
+   "category": "בנקים",
+   "desc": "חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "בנק יהב",
+   "pkg": "com.bankyahav.app",
+   "category": "בנקים",
+   "desc": "חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "פאגי",
+   "pkg": "com.pagi.bank",
+   "category": "בנקים",
+   "desc": "חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "כאל",
+   "pkg": "com.cal.il",
+   "category": "בנקים",
+   "desc": "כרטיס אשראי",
+   "icon": "💳",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "קול הלשון",
+   "pkg": "com.kolhalashon",
+   "category": "תורה ויהדות",
+   "desc": "שיעורי תורה",
+   "icon": "🎧",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "בינינו",
+   "pkg": "com.beinenu",
+   "category": "תורה ויהדות",
+   "desc": "תוכן תורני",
+   "icon": "📖",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "תפילון",
+   "pkg": "com.tfilon",
+   "category": "תורה ויהדות",
+   "desc": "סידור תפילה",
+   "icon": "📖",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Authenticator",
+   "pkg": "com.google.android.apps.authenticator2",
+   "category": "כלים",
+   "desc": "אימות דו־שלבי",
+   "icon": "🔐",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "אנשי קשר",
+   "pkg": "com.google.android.contacts",
+   "category": "כלים",
+   "desc": "אנשי קשר",
+   "icon": "👥",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "קבצים",
+   "pkg": "com.google.android.apps.nbu.files",
+   "category": "כלים",
+   "desc": "קבצים",
+   "icon": "🗂️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מקליט קול",
+   "pkg": "com.google.android.apps.recorder",
+   "category": "כלים",
+   "desc": "הקלטה",
+   "icon": "🎙️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Samsung Health",
+   "pkg": "com.sec.android.app.shealth",
+   "category": "בריאות",
+   "desc": "בריאות וכושר",
+   "icon": "❤️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Google Fit",
+   "pkg": "com.google.android.apps.fitness",
+   "category": "בריאות",
+   "desc": "פעילות גופנית",
+   "icon": "🏃",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "myVisit",
+   "pkg": "com.qnomy.myvisit.app",
+   "category": "בריאות",
+   "desc": "זימון תורים לשירותים",
+   "icon": "📅",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "הראל ביטוח נסיעות",
+   "pkg": "com.harel360rn",
+   "category": "ביטוח ופנסיה",
+   "desc": "ביטוח נסיעות לחו״ל",
+   "icon": "🛡️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מנורה ON",
+   "pkg": "com.menora_myway",
+   "category": "ביטוח ופנסיה",
+   "desc": "ביטוח רכב ונסיעות",
+   "icon": "🛡️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Pepper",
+   "pkg": "com.pepper.ldb",
+   "category": "בנקים",
+   "desc": "חשבון בנק במובייל",
+   "icon": "🏦",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "בנק מסד",
+   "pkg": "com.masad.nativeapp",
+   "category": "בנקים",
+   "desc": "ניהול חשבון",
+   "icon": "🏦",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "דואר פיננסים",
+   "pkg": "rates.bankhadoar.co.il",
+   "category": "בנקים",
+   "desc": "חשבון בנק הדואר",
+   "icon": "🏦",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "PayPal",
+   "pkg": "com.paypal.android.p2pmobile",
+   "category": "בנקים",
+   "desc": "תשלומים",
+   "icon": "💸",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "איפה בוס",
+   "pkg": "com.efobus.efobus30",
+   "category": "ניווט ותחבורה",
+   "desc": "תחבורה ציבורית בזמן אמת",
+   "icon": "🚌",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "אוטובוס קרוב",
+   "pkg": "com.mosko.bus",
+   "category": "ניווט ותחבורה",
+   "desc": "זמני אוטובוסים ורכבות",
+   "icon": "🚌",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "My HOT",
+   "pkg": "il.net.hot.serviceapp",
+   "category": "בית ותקשורת",
+   "desc": "שירותי HOT",
+   "icon": "📺",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "MyPartner",
+   "pkg": "il.co.orange.app.myorange",
+   "category": "בית ותקשורת",
+   "desc": "שירותי פרטנר",
+   "icon": "📱",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "ויקטורי Online",
+   "pkg": "com.release.victory",
+   "category": "קניות",
+   "desc": "סופרמרקט",
+   "icon": "🛒",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "אושר סמארט",
+   "pkg": "com.supersmart.android",
+   "category": "קניות",
+   "desc": "סריקה ותשלום באושר עד",
+   "icon": "🛒",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "KSP",
+   "pkg": "com.kspApp.app",
+   "category": "קניות",
+   "desc": "קניות חשמל ומחשבים",
+   "icon": "🛒",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "זאפ",
+   "pkg": "com.cellerium.client.zap",
+   "category": "קניות",
+   "desc": "השוואת מחירים",
+   "icon": "🛒",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "פרייסז",
+   "pkg": "il.co.PriceZ.android",
+   "category": "קניות",
+   "desc": "השוואת מחירי מזון ופארם",
+   "icon": "🛒",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "CHP",
+   "pkg": "com.chp.mobile",
+   "category": "קניות",
+   "desc": "השוואת מחירים בסופר",
+   "icon": "🛒",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "WhatsApp Business",
+   "pkg": "com.whatsapp.w4b",
+   "category": "תקשורת",
+   "desc": "וואטסאפ לעסקים",
+   "icon": "💬",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Tiny Scanner",
+   "pkg": "com.appxy.tinyscanner",
+   "category": "כלים",
+   "desc": "סריקת מסמכים",
+   "icon": "📷",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Microsoft Authenticator",
+   "pkg": "com.azure.authenticator",
+   "category": "כלים",
+   "desc": "אימות דו־שלבי",
+   "icon": "🔐",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Samsung Notes",
+   "pkg": "com.samsung.android.app.notes",
+   "category": "כלים",
+   "desc": "פתקים",
+   "icon": "📝",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "OneNote",
+   "pkg": "com.microsoft.office.onenote",
+   "category": "כלים",
+   "desc": "מחברות ופתקים",
+   "icon": "📝",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מציאת המכשיר שלי",
+   "pkg": "com.google.android.apps.adm",
+   "category": "כלים",
+   "desc": "איתור טלפון אבוד",
+   "icon": "📍",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Bitwarden",
+   "pkg": "com.x8bit.bitwarden",
+   "category": "כלים",
+   "desc": "ניהול סיסמאות",
+   "icon": "🔐",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "VLC",
+   "pkg": "org.videolan.vlc",
+   "category": "כלים",
+   "desc": "נגן מדיה",
+   "icon": "🎬",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "SmartThings",
+   "pkg": "com.samsung.android.oneconnect",
+   "category": "כלים",
+   "desc": "בית חכם",
+   "icon": "🏠",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Google Home",
+   "pkg": "com.google.android.apps.chromecast.app",
+   "category": "כלים",
+   "desc": "בית חכם",
+   "icon": "🏠",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Google Lens",
+   "pkg": "com.google.ar.lens",
+   "category": "כלים",
+   "desc": "חיפוש חזותי ותרגום",
+   "icon": "🔍",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "HebCal",
+   "pkg": "com.zozo.hebcal",
+   "category": "תורה ויהדות",
+   "desc": "תאריכים עבריים ביומן",
+   "icon": "📅",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "LinkedIn",
+   "pkg": "com.linkedin.android",
+   "category": "עבודה ועסקים",
+   "desc": "רשת מקצועית וחיפוש עבודה",
+   "icon": "💼",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "AllJobs",
+   "pkg": "com.alljobs.jobssearch",
+   "category": "עבודה ועסקים",
+   "desc": "חיפוש עבודה ודרושים",
+   "icon": "💼",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מורנינג חשבונית ירוקה",
+   "pkg": "com.morning.mobileapp",
+   "category": "עבודה ועסקים",
+   "desc": "חשבוניות וניהול עסק",
+   "icon": "🧾",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Trello",
+   "pkg": "com.trello",
+   "category": "עבודה ועסקים",
+   "desc": "ניהול משימות",
+   "icon": "📌",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Notion",
+   "pkg": "notion.id",
+   "category": "עבודה ועסקים",
+   "desc": "מסמכים וניהול ידע",
+   "icon": "📓",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Canva",
+   "pkg": "com.canva.editor",
+   "category": "עבודה ועסקים",
+   "desc": "עיצוב גרפי",
+   "icon": "🎨",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Monday",
+   "pkg": "com.monday.monday",
+   "category": "עבודה ועסקים",
+   "desc": "ניהול עבודה ומשימות",
+   "icon": "📌",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Wix",
+   "pkg": "com.wix.android",
+   "category": "עבודה ועסקים",
+   "desc": "בניית וניהול אתרים",
+   "icon": "🌐",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Google Classroom",
+   "pkg": "com.google.android.apps.classroom",
+   "category": "לימודים",
+   "desc": "כיתה מקוונת",
+   "icon": "🎓",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Moodle",
+   "pkg": "com.moodle.moodlemobile",
+   "category": "לימודים",
+   "desc": "למידה מקוונת",
+   "icon": "🎓",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Duolingo",
+   "pkg": "com.duolingo",
+   "category": "לימודים",
+   "desc": "לימוד שפות",
+   "icon": "🦉",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Quizlet",
+   "pkg": "com.quizlet.quizletandroid",
+   "category": "לימודים",
+   "desc": "כרטיסיות לימוד",
+   "icon": "🎓",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Photomath",
+   "pkg": "com.microblink.photomath",
+   "category": "לימודים",
+   "desc": "פתרון תרגילי מתמטיקה",
+   "icon": "➗",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Khan Academy",
+   "pkg": "org.khanacademy.android",
+   "category": "לימודים",
+   "desc": "שיעורים חינמיים",
+   "icon": "🎓",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Coursera",
+   "pkg": "org.coursera.android",
+   "category": "לימודים",
+   "desc": "קורסים מקוונים",
+   "icon": "🎓",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Udemy",
+   "pkg": "com.udemy.android",
+   "category": "לימודים",
+   "desc": "קורסים מקוונים",
+   "icon": "🎓",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "משוב",
+   "pkg": "com.mashov.main",
+   "category": "לימודים",
+   "desc": "ציונים, שעות ודואר לתלמידים והורים",
+   "icon": "🏫",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "יד2",
+   "pkg": "com.goldtouch.ct.yad2",
+   "category": "נדל״ן ודיור",
+   "desc": "דירות, רכב ויד שנייה",
+   "icon": "🏠",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "easy איזי",
+   "pkg": "easy.co.il.easy3",
+   "category": "בעלי מקצוע",
+   "desc": "חיפוש עסקים ובעלי מקצוע",
+   "icon": "🔧",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Booking.com",
+   "pkg": "com.booking",
+   "category": "תיירות",
+   "desc": "הזמנת מלונות",
+   "icon": "🏨",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Airbnb",
+   "pkg": "com.airbnb.android",
+   "category": "תיירות",
+   "desc": "הזמנת אירוח",
+   "icon": "🏠",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Tripadvisor",
+   "pkg": "com.tripadvisor.tripadvisor",
+   "category": "תיירות",
+   "desc": "מלונות ואטרקציות",
+   "icon": "✈️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Skyscanner",
+   "pkg": "net.skyscanner.android.main",
+   "category": "תיירות",
+   "desc": "חיפוש טיסות",
+   "icon": "✈️",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "כללית active+",
+   "pkg": "co.il.move_club.app1",
+   "category": "בריאות",
+   "desc": "אפליקציית כללית מושלם ופעילות",
+   "icon": "🏃",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "מכבי upapp",
+   "pkg": "co.il.move_club.maccabiMove",
+   "category": "בריאות",
+   "desc": "אפליקציית מכבי לפעילות ובריאות",
+   "icon": "🏃",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "yes+",
+   "pkg": "il.co.yes.yesgo",
+   "category": "בית ותקשורת",
+   "desc": "שירותי yes (תוכן טלוויזיה — לא פתוח לכתחילה)",
+   "icon": "📺",
+   "open": false,
+   "aliases": []
+  },
+  {
+   "name": "929 תנ״ך ביחד",
+   "pkg": "il.ac.cet.ntn",
+   "category": "תורה ויהדות",
+   "desc": "פרק תנ״ך יומי",
+   "icon": "📖",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "TorahAnytime",
+   "pkg": "com.torahanytime.betaapp",
+   "category": "תורה ויהדות",
+   "desc": "שיעורי תורה באנגלית",
+   "icon": "🎧",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "ClassDojo",
+   "pkg": "com.classdojo.android",
+   "category": "לימודים",
+   "desc": "קשר מורה־הורים־תלמיד",
+   "icon": "🏫",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Google Family Link",
+   "pkg": "com.google.android.apps.kids.familylink",
+   "category": "כלים",
+   "desc": "פיקוח הורים על מכשירי ילדים",
+   "icon": "👨‍👩‍👧",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Baby Connect",
+   "pkg": "com.seacloud.bc",
+   "category": "בריאות",
+   "desc": "מעקב תינוק: האכלה, שינה וגדילה",
+   "icon": "👶",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "Life360",
+   "pkg": "com.life360.android.safetymapd",
+   "category": "כלים",
+   "desc": "שיתוף מיקום משפחתי",
+   "icon": "📍",
+   "open": true,
+   "aliases": []
+  },
+  {
+   "name": "HappyCow",
+   "pkg": "com.hcceg.veg.compassionfree",
+   "category": "תיירות",
+   "desc": "מסעדות טבעוניות וצמחוניות",
+   "icon": "🥗",
+   "open": true,
+   "aliases": []
+  }
+ ],
+ "system_basic": [
+  "com.android.settings",
+  "com.samsung.android.settings",
+  "com.google.android.dialer",
+  "com.samsung.android.dialer",
+  "com.android.dialer",
+  "com.google.android.apps.messaging",
+  "com.samsung.android.messaging",
+  "com.android.mms",
+  "com.android.messaging",
+  "com.google.android.GoogleCamera",
+  "com.android.camera",
+  "com.android.camera2",
+  "com.sec.android.app.camera",
+  "com.sec.android.gallery3d",
+  "com.samsung.android.gallery",
+  "com.sec.android.app.clockpackage",
+  "com.android.calculator2",
+  "com.sec.android.app.popupcalculator",
+  "com.samsung.android.calendar",
+  "com.android.contacts",
+  "com.samsung.android.app.contacts",
+  "com.samsung.android.contacts",
+  "com.android.documentsui",
+  "com.sec.android.app.myfiles"
+ ],
+ "extra_basic_open": [
+  "com.google.android.documentsui",
+  "com.google.android.apps.meetings",
+  "com.samsung.android.email.provider",
+  "com.google.android.apps.docs.editors.slides",
+  "com.sec.android.app.voicenote",
+  "com.samsung.android.voicenote",
+  "com.google.android.apps.wellbeing",
+  "com.samsung.android.forest",
+  "com.google.android.apps.safetyhub",
+  "com.samsung.android.sm",
+  "com.samsung.android.lool",
+  "com.google.android.apps.restore",
+  "com.samsung.android.smartswitch",
+  "com.google.android.apps.nbu.paisa.user",
+  "com.samsung.android.spay",
+  "com.google.android.apps.walletnfcrel",
+  "com.onezero.app",
+  "com.pepper.app",
+  "com.cal.mobile",
+  "com.amex.mobile",
+  "com.bit.app",
+  "com.paybox.app",
+  "com.leumi.pay",
+  "com.hapoalim.pay",
+  "com.poalim.mobile",
+  "com.unionbank.mobile",
+  "com.mercantile.mobile",
+  "com.clalit.myhealth",
+  "com.maccabi.health",
+  "com.meuhedet.app",
+  "com.leumit.app",
+  "il.gov.health",
+  "com.mda.app",
+  "il.gov.mygov",
+  "com.govil.govid",
+  "il.gov.population",
+  "com.btl.app",
+  "il.gov.tax",
+  "com.mekorot.app",
+  "il.co.post",
+  "com.hot.app",
+  "com.yes.app",
+  "com.partner.app",
+  "com.cellcom.app",
+  "com.pelephone.app",
+  "com.google.android.apps.mapslite",
+  "com.here.app.maps",
+  "com.sygic.aura",
+  "com.rail.app",
+  "il.co.rail",
+  "com.dan.app",
+  "com.metropoline.app",
+  "com.kavim.app",
+  "com.superbus.app",
+  "com.afikim.app",
+  "com.nateev.app",
+  "com.uber.app",
+  "com.lyft.app",
+  "com.bolt.app",
+  "com.arkia.app",
+  "com.victory.app",
+  "com.yochananof.app",
+  "com.cibus.app",
+  "org.chabad.mitzvot",
+  "il.co.siddur",
+  "org.torah.app",
+  "il.co.zmanim",
+  "com.shabbat.app",
+  "com.kosher.app",
+  "il.co.hidabroot",
+  "il.co.inn",
+  "il.co.kikar",
+  "il.co.bhol",
+  "com.mishnah.app",
+  "com.gemara.app",
+  "org.dafyomi.app",
+  "com.tanach.app",
+  "org.tanach.app",
+  "com.chumash.app",
+  "il.co.luach",
+  "com.hebrewcalendar.app",
+  "com.google.android.apps.weather",
+  "com.samsung.android.weather",
+  "com.weather.Weather",
+  "com.google.android.apps.bard",
+  "com.google.zxing.client.android"
+ ],
+ "_extra_basic_note": "חבילות שהיו פתוחות לכתחילה באפליקציה ולא בקטלוג/מערכת (חלקן שמות חלופיים/ישנים). נשמרות פתוחות כדי לא לסגור בשקט; הסרה רק בהחלטה מפורשת.",
+ "closed_by_decision": [
+  {
+   "pkg": "com.openai.chatgpt",
+   "name": "ChatGPT",
+   "reason": "נסגר 30.12.2026: לא פתוח לכתחילה בלי החלטת אייל"
+  },
+  {
+   "pkg": "com.skype.raider",
+   "name": "Skype",
+   "reason": "נסגר 30.12.2026: לא פתוח לכתחילה בלי החלטת אייל"
+  },
+  {
+   "pkg": "com.dropbox.android",
+   "name": "Dropbox",
+   "reason": "נסגר 30.12.2026: לא פתוח לכתחילה בלי החלטת אייל"
+  }
+ ],
+ "category_order": [
+  "תקשורת",
+  "ניווט ותחבורה",
+  "בנקים",
+  "ביטוח ופנסיה",
+  "בריאות",
+  "ממשלה ושירותים",
+  "בית ותקשורת",
+  "תורה ויהדות",
+  "כלים",
+  "קניות",
+  "עבודה ועסקים",
+  "לימודים",
+  "נדל״ן ודיור",
+  "בעלי מקצוע",
+  "תיירות",
+  "נוסף ידנית",
+  "אושר לכולם"
+ ],
+ "category_rules": [
+  {
+   "category": "תורה ויהדות",
+   "keywords": [
+    "torah",
+    "siddur",
+    "tehilim",
+    " tehillim",
+    "daf",
+    "gemara",
+    "mishna",
+    "zmanim",
+    "chabad",
+    "hidabroot",
+    "sefaria",
+    "kolhalashon",
+    "beinenu",
+    "tfilon",
+    "תורה",
+    "סידור",
+    "תהילים",
+    "גמרא",
+    "משנה",
+    "זמני",
+    "חב״ד",
+    "חבד",
+    "הידברות",
+    "שליש גן עדן",
+    "גן עדן"
+   ]
+  },
+  {
+   "category": "בנקים",
+   "keywords": [
+    "bank",
+    "leumi",
+    "hapoalim",
+    "discount",
+    "mizrahi",
+    "mercantile",
+    "yahav",
+    "pagi",
+    "fibi",
+    "בנק",
+    "אשראי",
+    "תשלום"
+   ]
+  },
+  {
+   "category": "בריאות",
+   "keywords": [
+    "clalit",
+    "maccabi",
+    "meuhedet",
+    "leumit",
+    "health",
+    "כללית",
+    "מכבי",
+    "מאוחדת",
+    "לאומית",
+    "בריאות",
+    "מד״א"
+   ]
+  },
+  {
+   "category": "ניווט ותחבורה",
+   "keywords": [
+    "waze",
+    "moovit",
+    "egged",
+    "rail",
+    "train",
+    "gett",
+    "pango",
+    "cello",
+    "ravkav",
+    "rav-pass",
+    "תחבורה",
+    "רכבת",
+    "אגד",
+    "מונית",
+    "חניה",
+    "ניווט"
+   ]
+  },
+  {
+   "category": "ממשלה ושירותים",
+   "keywords": [
+    "gov",
+    "mygov",
+    "post",
+    "ממשלה",
+    "דואר",
+    "עירייה"
+   ]
+  },
+  {
+   "category": "תקשורת",
+   "keywords": [
+    "whatsapp",
+    "gmail",
+    "mail",
+    "zoom",
+    "meet",
+    "teams",
+    "הודעות",
+    "דואר אלקטרוני",
+    "שיחות"
+   ]
+  },
+  {
+   "category": "קניות",
+   "keywords": [
+    "shop",
+    "store",
+    "market",
+    "wolt",
+    "קניות",
+    "סופר",
+    "משלוח"
+   ]
+  }
+ ],
+ "sites": {
+  "categories": [
+   {
+    "name": "📰 חדשות וקהילה חרדית",
+    "sites": [
+     {
+      "host": "jdn.co.il",
+      "label": "חדשות JDN"
+     },
+     {
+      "host": "kore.co.il",
+      "label": "כל רגע"
+     },
+     {
+      "host": "kikar.co.il",
+      "label": "כיכר השבת"
+     },
+     {
+      "host": "bhol.co.il",
+      "label": "בחדרי חרדים"
+     },
+     {
+      "host": "hm-news.co.il",
+      "label": "המחדש"
+     },
+     {
+      "host": "ch10.co.il",
+      "label": "חרדים10"
+     },
+     {
+      "host": "emess.co.il",
+      "label": "אמס / קול חי"
+     },
+     {
+      "host": "prog.co.il",
+      "label": "פרוג"
+     },
+     {
+      "host": "safeportal.co.il",
+      "label": "פורטל בטוח"
+     }
+    ]
+   },
+   {
+    "name": "📖 תורה ויהדות",
+    "sites": [
+     {
+      "host": "hamichlol.org.il",
+      "label": "המכלול"
+     },
+     {
+      "host": "sefaria.org.il",
+      "label": "ספריא"
+     },
+     {
+      "host": "din.org.il",
+      "label": "דין — שאל את הרב"
+     },
+     {
+      "host": "yeshiva.org.il",
+      "label": "ישיבה"
+     },
+     {
+      "host": "kolhalashon.com",
+      "label": "קול הלשון"
+     },
+     {
+      "host": "hidabroot.org",
+      "label": "הידברות"
+     },
+     {
+      "host": "beinenu.com",
+      "label": "בינינו"
+     },
+     {
+      "host": "chabadpedia.co.il",
+      "label": "חב״דפדיה"
+     }
+    ]
+   },
+   {
+    "name": "📚 ספרי קודש ותשמישי קדושה",
+    "sites": [
+     {
+      "host": "feldheim.co.il",
+      "label": "פלדהיים"
+     },
+     {
+      "host": "oz-vehadar.net",
+      "label": "עוז והדר"
+     },
+     {
+      "host": "hbooks.co.il",
+      "label": "אוצר החכמה"
+     },
+     {
+      "host": "sefer.org.il",
+      "label": "מאגרי ספרים"
+     },
+     {
+      "host": "hasofer.co.il",
+      "label": "הסופר"
+     },
+     {
+      "host": "mishkan-hatchelet.co.il",
+      "label": "משכן התכלת"
+     },
+     {
+      "host": "yefe.co.il",
+      "label": "יפה נוף"
+     },
+     {
+      "host": "keter-books.co.il",
+      "label": "ספרי כתר"
+     }
+    ]
+   },
+   {
+    "name": "🏛 ממשלה ובריאות",
+    "sites": [
+     {
+      "host": "gov.il",
+      "label": "ממשל זמין"
+     },
+     {
+      "host": "kolzchut.org.il",
+      "label": "כל-זכות"
+     },
+     {
+      "host": "btl.gov.il",
+      "label": "ביטוח לאומי"
+     },
+     {
+      "host": "taxes.gov.il",
+      "label": "רשות המסים"
+     },
+     {
+      "host": "israelpost.co.il",
+      "label": "דואר ישראל"
+     },
+     {
+      "host": "clalit.co.il",
+      "label": "כללית"
+     },
+     {
+      "host": "maccabi4u.co.il",
+      "label": "מכבי"
+     },
+     {
+      "host": "meuhedet.co.il",
+      "label": "מאוחדת"
+     },
+     {
+      "host": "leumit.co.il",
+      "label": "לאומית"
+     }
+    ]
+   },
+   {
+    "name": "🏦 בנקים ופיננסים",
+    "sites": [
+     {
+      "host": "leumi.co.il",
+      "label": "לאומי"
+     },
+     {
+      "host": "bankhapoalim.co.il",
+      "label": "הפועלים"
+     },
+     {
+      "host": "discountbank.co.il",
+      "label": "דיסקונט"
+     },
+     {
+      "host": "mizrahi-tefahot.co.il",
+      "label": "מזרחי טפחות"
+     },
+     {
+      "host": "mercantile.co.il",
+      "label": "מרכנתיל"
+     },
+     {
+      "host": "fibi.co.il",
+      "label": "הבינלאומי"
+     },
+     {
+      "host": "bank-yahav.co.il",
+      "label": "יהב"
+     },
+     {
+      "host": "pagi.co.il",
+      "label": "פאגי"
+     }
+    ]
+   },
+   {
+    "name": "🚌 תחבורה וניווט",
+    "sites": [
+     {
+      "host": "rail.co.il",
+      "label": "רכבת ישראל"
+     },
+     {
+      "host": "egged.co.il",
+      "label": "אגד"
+     },
+     {
+      "host": "dan.co.il",
+      "label": "דן"
+     },
+     {
+      "host": "kavim-t.com",
+      "label": "קווים"
+     },
+     {
+      "host": "moovitapp.com",
+      "label": "מוביט"
+     },
+     {
+      "host": "maps.google.com",
+      "label": "מפות גוגל"
+     }
+    ]
+   }
+  ],
+  "extra_default": [
+   {
+    "host": "duckduckgo.com",
+    "label": "חיפוש DuckDuckGo"
+   }
+  ],
+  "infra": [
+   "fonts.googleapis.com",
+   "fonts.gstatic.com",
+   "cdnjs.cloudflare.com",
+   "ajax.googleapis.com",
+   "code.jquery.com",
+   "challenges.cloudflare.com",
+   "www.google.com",
+   "www.gstatic.com"
+  ]
+ },
+ "remote_config": {
+  "support_text": "תמיכה",
+  "announcement": ""
+ }
+}

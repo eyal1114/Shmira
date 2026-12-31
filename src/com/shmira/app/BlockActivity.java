@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -19,13 +20,72 @@ public class BlockActivity extends Activity {
         super.onCreate(savedInstanceState);
         handleIntent(getIntent());
         buildUi();
+        pullApprovals();
+    }
+
+    protected void onResume() {
+        super.onResume();
+        pullApprovals();
+    }
+
+    /** Pull guardian approvals/commands from Firestore right here, so an
+     *  approval sent while offline lands without opening Shmira first.
+     *  If this app is now allowed, open it. Retries a few times because
+     *  the service may need a moment to start. */
+    private boolean pulling = false;
+    private boolean opened = false;
+    private int pullAttempts = 0;
+    private final android.os.Handler pullHandler =
+        new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pullRetry = new Runnable() {
+        public void run() { pullApprovals(); }
+    };
+    private void pullApprovals() {
+        if (opened || isFinishing() || pulling || pkg.length() == 0
+                || pullAttempts >= 15) return;
+        pulling = true;
+        pullAttempts++;
+        GuardService.pollFirestoreNow(this, new Runnable() {
+            public void run() {
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        pulling = false;
+                        if (!opened && !isFinishing()
+                                && Store.canOpen(BlockActivity.this, pkg)) {
+                            opened = true;
+                            pullHandler.removeCallbacks(pullRetry);
+                            Toast.makeText(BlockActivity.this,
+                                "אושר ✓ פותח את " + label, Toast.LENGTH_LONG).show();
+                            try {
+                                Intent launch = getPackageManager()
+                                    .getLaunchIntentForPackage(pkg);
+                                if (launch != null) startActivity(launch);
+                            } catch (Exception ignored) {}
+                            finish();
+                        }
+                    }
+                });
+            }
+        });
+        // Second attempt shortly after, in case the service was just
+        // started or the network came back a moment later.
+        pullHandler.removeCallbacks(pullRetry);
+        pullHandler.postDelayed(pullRetry, 4000);
+    }
+
+    protected void onDestroy() {
+        pullHandler.removeCallbacks(pullRetry);
+        super.onDestroy();
     }
 
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         handleIntent(intent);
+        opened = false;
+        pullAttempts = 0;
         buildUi();
+        pullApprovals();
     }
 
     private void handleIntent(Intent i) {
@@ -53,7 +113,15 @@ public class BlockActivity extends Activity {
         root.setBackgroundColor(Color.parseColor("#F8FAFC"));
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-        root.addView(text("🛡", 54, Color.parseColor("#0F172A"), false));
+        ImageView logo = new ImageView(this);
+        int logoId = getResources().getIdentifier("shmira_logo", "drawable", getPackageName());
+        if (logoId != 0) logo.setImageResource(logoId);
+        logo.setContentDescription("שמירה");
+        int logoPx = (int) (96 * getResources().getDisplayMetrics().density);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(logoPx, logoPx);
+        logoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        logo.setLayoutParams(logoLp);
+        root.addView(logo);
         root.addView(text(label, 26, Color.parseColor("#0F172A"), true));
         TextView sub = text("האפליקציה הזו לא אושרה במכשיר המוגן.\nאפשר לבקש מהמפקח לפתוח אותה.", 16,
             Color.parseColor("#64748B"), false);

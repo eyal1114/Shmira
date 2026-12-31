@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">מזהה איזו אפליקציה נפתחת כדי לחסום אפליקציות שלא אושרו על ידי המפקח, ובודק שב־Google Play נשארים רק בעמוד ההתקנה של האפליקציה שנבחרה בחנות הכשרה. לא קורא הודעות, סיסמאות או תוכן אישי.</string>
+</resources>

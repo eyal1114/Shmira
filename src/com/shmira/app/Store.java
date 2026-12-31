@@ -1,5 +1,7 @@
 package com.shmira.app;
 
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -38,10 +40,45 @@ public final class Store {
 
     public static String role(Context c) { return prefs(c).getString("role", ""); }
     public static void setRole(Context c, String r) { prefs(c).edit().putString("role", r).apply(); }
-    public static String code(Context c) { return prefs(c).getString("code", ""); }
-    public static void setCode(Context c, String code) { prefs(c).edit().putString("code", normalizeCode(code)).apply(); }
+    public static String code(Context c) {
+        String stored = prefs(c).getString("code", "");
+        String plain = SecureStore.decrypt(stored);
+        if (plain.length() > 0 && !SecureStore.isEncrypted(stored))
+            prefs(c).edit().putString("code", SecureStore.encrypt(plain)).apply();
+        return plain;
+    }
+    public static void setCode(Context c, String code) {
+        prefs(c).edit().putString("code",
+            SecureStore.encrypt(normalizeCode(code))).apply();
+    }
     public static boolean protectionOn(Context c) { return prefs(c).getBoolean("protection_on", false); }
     public static void setProtectionOn(Context c, boolean on) { prefs(c).edit().putBoolean("protection_on", on).apply(); }
+
+    /** Device-admin (removal protection) is a layer, not Device Owner:
+     *  no factory reset. While active Android refuses uninstall; turning
+     *  it off from Settings is not blocked, but is alerted immediately. */
+    public static boolean deviceAdminOn(Context c) {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager)
+                c.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            return dpm != null && dpm.isAdminActive(
+                new ComponentName(c, AdminReceiver.class));
+        } catch (Exception e) { return false; }
+    }
+    /** One-time window in which admin removal was authorized by the
+     *  supervisor PIN (locally) or by a supervisor command. Tamper
+     *  alerts are suppressed only inside this window. */
+    public static void authorizeAdminRemoval(Context c, int minutes) {
+        prefs(c).edit().putLong("admin_removal_until",
+            System.currentTimeMillis() + Math.max(1, minutes) * 60000L).apply();
+    }
+    public static boolean adminRemovalAuthorized(Context c) {
+        return prefs(c).getLong("admin_removal_until", 0)
+            > System.currentTimeMillis();
+    }
+    public static void clearAdminRemovalAuthorization(Context c) {
+        prefs(c).edit().remove("admin_removal_until").apply();
+    }
     public static boolean guardianConnected(Context c) { return prefs(c).getBoolean("guardian_connected", false); }
     public static void setGuardianConnected(Context c, boolean on) { prefs(c).edit().putBoolean("guardian_connected", on).apply(); }
     public static String deviceName(Context c) {
@@ -110,8 +147,128 @@ public final class Store {
 
     // ---- guardian: multiple protected devices ----
     public static JSONArray devices(Context c) {
-        try { return new JSONArray(prefs(c).getString("devices", "[]")); }
-        catch (Exception e) { return new JSONArray(); }
+        try {
+            JSONArray raw = new JSONArray(prefs(c).getString("devices", "[]"));
+            java.util.Map<String, String> remap =
+                new java.util.HashMap<String, String>();
+            JSONArray out = dedupeDevices(raw, remap);
+            if (!out.toString().equals(raw.toString())) {
+                saveDevices(c, out);
+                String active = prefs(c).getString("active_code", "");
+                if (remap.containsKey(active)) setActiveCode(c, remap.get(active));
+            }
+            return out;
+        } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private static String identityName(JSONObject d) {
+        String owner = d.optString("owner").trim();
+        return (owner.length() > 0 ? owner : d.optString("name").trim())
+            .toLowerCase(Locale.ROOT);
+    }
+    private static boolean isBareDevice(JSONObject d) {
+        return d.optString("username").trim().length() == 0
+            && d.optString("device_id").trim().length() == 0;
+    }
+    private static boolean sameDevice(JSONObject a, JSONObject b) {
+        String ca = a.optString("code"), cb = b.optString("code");
+        if (ca.length() > 0 && ca.equals(cb)) return true;
+        String ia = a.optString("device_id").trim(), ib = b.optString("device_id").trim();
+        if (ia.length() > 0 && ia.equals(ib)) return true;
+        String ua = a.optString("username").trim().toLowerCase(Locale.ROOT);
+        String ub = b.optString("username").trim().toLowerCase(Locale.ROOT);
+        if (ua.length() > 0 && ua.equals(ub)) return true;
+        // Bare record (no email, no device_id — e.g. an old pairing-code
+        // entry or a stale Firestore doc) for a device that also has a
+        // full record: same identity name or same phone means same device.
+        if (isBareDevice(a) != isBareDevice(b)) {
+            String na = identityName(a), nb = identityName(b);
+            if (na.length() > 0 && na.equals(nb)) return true;
+            String pa = a.optString("phone").replaceAll("[^0-9]", "");
+            String pb = b.optString("phone").replaceAll("[^0-9]", "");
+            if (pa.length() >= 7 && pa.equals(pb)) return true;
+        }
+        return false;
+    }
+    private static int deviceScore(JSONObject d) {
+        int s = 0;
+        if (d.optString("username").trim().length() > 0) s += 2;
+        if (d.optString("device_id").trim().length() > 0) s += 2;
+        if (d.optString("status").length() > 0) s += 1;
+        if (d.optString("phone").length() > 0) s += 1;
+        if (d.optString("owner").length() > 0) s += 1;
+        return s;
+    }
+    private static JSONObject mergeDevices(JSONObject a, JSONObject b) {
+        JSONObject keep = deviceScore(a) > deviceScore(b)
+            || (deviceScore(a) == deviceScore(b) && a.optLong("last") >= b.optLong("last"))
+            ? a : b;
+        JSONObject other = keep == a ? b : a;
+        try {
+            Iterator<String> keys = other.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                Object v = other.opt(k);
+                Object cur = keep.opt(k);
+                boolean curEmpty = cur == null || JSONObject.NULL.equals(cur)
+                    || (cur instanceof String && ((String) cur).length() == 0)
+                    || (cur instanceof Number && ((Number) cur).longValue() == 0);
+                if (curEmpty && v != null && !JSONObject.NULL.equals(v)) keep.put(k, v);
+            }
+            if (other.optLong("last") > keep.optLong("last")
+                    && other.optString("status").length() > 0)
+                keep.put("status", other.optString("status"));
+            keep.put("last", Math.max(a.optLong("last"), b.optLong("last")));
+            long reg = a.optLong("registered"), regB = b.optLong("registered");
+            if (reg > 0 && regB > 0) keep.put("registered", Math.min(reg, regB));
+            keep.put("expires", Math.max(a.optLong("expires"), b.optLong("expires")));
+        } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
+        return keep;
+    }
+    /** Merge duplicate device records (identity = email + device_id;
+     *  a bare record merges into the full record of the same device). */
+    private static JSONArray dedupeDevices(JSONArray raw,
+                                           java.util.Map<String, String> remap) {
+        List<JSONObject> list = new ArrayList<JSONObject>();
+        for (int i = 0; i < raw.length(); i++) {
+            JSONObject d = raw.optJSONObject(i);
+            if (d != null) list.add(d);
+        }
+        boolean merged = true;
+        while (merged) {
+            merged = false;
+            for (int i = 0; i < list.size() && !merged; i++) {
+                for (int j = i + 1; j < list.size(); j++) {
+                    if (!sameDevice(list.get(i), list.get(j))) continue;
+                    JSONObject keep = mergeDevices(list.get(i), list.get(j));
+                    JSONObject drop = keep == list.get(i) ? list.get(j) : list.get(i);
+                    if (drop.optString("code").length() > 0
+                            && !drop.optString("code").equals(keep.optString("code")))
+                        remap.put(drop.optString("code"), keep.optString("code"));
+                    list.remove(drop);
+                    merged = true;
+                    break;
+                }
+            }
+        }
+        JSONArray out = new JSONArray();
+        for (JSONObject d : list) out.put(d);
+        return out;
+    }
+    /** True if a full record (email or device_id) with this identity name
+     *  already exists under a different code — used to stop bare stale
+     *  records from being re-added. */
+    public static boolean hasFullDeviceNamed(Context c, String name, String exceptCode) {
+        if (name == null || name.trim().length() == 0) return false;
+        String n = name.trim().toLowerCase(Locale.ROOT);
+        JSONArray a = devices(c);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject d = a.optJSONObject(i);
+            if (d == null || isBareDevice(d)) continue;
+            if (d.optString("code").equals(normalizeCode(exceptCode))) continue;
+            if (identityName(d).equals(n)) return true;
+        }
+        return false;
     }
     private static void saveDevices(Context c, JSONArray a) {
         prefs(c).edit().putString("devices", a.toString()).apply();
@@ -295,13 +452,51 @@ public final class Store {
     }
 
     // ---- supervisor PIN (set remotely by guardian; protects local changes) ----
+    // Stored as PBKDF2-HMAC-SHA256 with a random salt: v2:<salt>:<hash>.
+    // Legacy unsalted SHA-256 hashes still verify once and are migrated.
+    private static String pinHashV2(String pin) {
+        try {
+            byte[] salt = new byte[16];
+            new SecureRandom().nextBytes(salt);
+            return "v2:" + hex(salt) + ":" + hex(pbkdf2(pin, salt));
+        } catch (Exception e) { return sha256("pin:" + pin); }
+    }
+    private static byte[] pbkdf2(String pin, byte[] salt) throws Exception {
+        javax.crypto.spec.PBEKeySpec spec = new javax.crypto.spec.PBEKeySpec(
+            pin.toCharArray(), salt, 120000, 256);
+        return javax.crypto.SecretKeyFactory
+            .getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+    }
+    private static String hex(byte[] b) {
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format(Locale.US, "%02x", x & 0xff));
+        return sb.toString();
+    }
+    private static byte[] unhex(String s) {
+        byte[] out = new byte[s.length() / 2];
+        for (int i = 0; i < out.length; i++)
+            out[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
+        return out;
+    }
     public static boolean hasPin(Context c) { return prefs(c).getString("pin_hash", "").length() > 0; }
     public static void setPin(Context c, String pin) {
-        prefs(c).edit().putString("pin_hash", pin == null || pin.length() == 0 ? "" : sha256("pin:" + pin)).apply();
+        prefs(c).edit().putString("pin_hash",
+            pin == null || pin.length() == 0 ? "" : pinHashV2(pin.trim())).apply();
     }
     public static boolean pinOk(Context c, String pin) {
         String h = prefs(c).getString("pin_hash", "");
-        return h.length() == 0 || h.equals(sha256("pin:" + (pin == null ? "" : pin.trim())));
+        if (h.length() == 0) return true;
+        String p = pin == null ? "" : pin.trim();
+        try {
+            if (h.startsWith("v2:")) {
+                String[] parts = h.split(":");
+                return MessageDigest.isEqual(unhex(parts[2]),
+                    pbkdf2(p, unhex(parts[1])));
+            }
+            boolean ok = h.equals(sha256("pin:" + p));
+            if (ok) setPin(c, p); // migrate legacy hash to salted PBKDF2
+            return ok;
+        } catch (Exception e) { return false; }
     }
 
     // ---- allowed apps ----
@@ -344,6 +539,17 @@ public final class Store {
         } catch (Exception e) { return ""; }
     }
 
+    public static String defaultIme(Context c) {
+        try {
+            String v = android.provider.Settings.Secure.getString(
+                c.getContentResolver(),
+                android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+            if (v == null) return "";
+            int slash = v.indexOf('/');
+            return slash > 0 ? v.substring(0, slash) : v;
+        } catch (Exception e) { return ""; }
+    }
+
     public static String defaultSms(Context c) {
         try {
             String p = android.provider.Telephony.Sms.getDefaultSmsPackage(c);
@@ -379,13 +585,15 @@ public final class Store {
                 || pkg.equals("com.samsung.android.incallui")) return true;
         if (pkg.equals("com.google.android.permissioncontroller")
                 || pkg.equals("com.android.permissioncontroller")) return true;
-        // Keyboards are always allowed
+        // Keyboards are always allowed — exact packages only, plus the
+        // IME the user actually selected in system settings. A package
+        // name merely containing "keyboard"/"inputmethod" proves nothing
+        // (31.12.2026 security fix: name-based bypass).
         if (pkg.equals("com.google.android.inputmethod.latin")
                 || pkg.equals("com.samsung.android.honeyboard")
                 || pkg.equals("com.touchtype.swiftkey")
                 || pkg.equals("com.microsoft.swiftkey")
-                || pkg.contains("inputmethod")
-                || pkg.contains("keyboard")) return true;
+                || pkg.equals(defaultIme(c))) return true;
         return false;
     }
 
@@ -455,6 +663,59 @@ public final class Store {
             if (pkg.equals(white.optString(i))) return true;
         return false;
     }
+    /** Basic system-settings packages on every vendor (Samsung, Xiaomi,
+     *  Oppo/OnePlus/Realme, Vivo, Huawei/Honor, Motorola, Pixel...).
+     *  Matched by vendor prefix + settings/wifi/bluetooth/display/sound/
+     *  gesture token, so a random third-party app cannot fake its way in
+     *  just by putting "settings" in its package name. Sensitive screens
+     *  inside Settings are blocked separately by the accessibility guard
+     *  (see isSensitiveSettingsScreen). */
+    public static boolean isBasicSettingsPackage(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase();
+        if (p.contains("vpn") || p.contains("accessibility")
+                || p.contains("deviceadmin") || p.contains("packageinstaller")
+                || p.contains("uninstaller")) return false;
+        String[] vendors = {"com.android.", "com.google.android.",
+            "com.samsung.", "com.sec.", "com.miui.", "com.xiaomi.",
+            "com.coloros.", "com.oppo.", "com.oplus.", "com.oneplus.",
+            "com.realme.", "com.vivo.", "com.bbk.", "com.huawei.",
+            "com.hihonor.", "com.motorola.", "com.sonyericsson.",
+            "com.sonymobile.", "com.lge.", "com.asus.", "com.transsion.",
+            "com.infinix.", "com.tecno.", "com.nothing."};
+        boolean vendor = false;
+        for (String v : vendors) if (p.startsWith(v)) { vendor = true; break; }
+        if (!vendor) return false;
+        String[] tokens = {"settings", "wifi", "wlan", "bluetooth",
+            "display", "sound", "audio", "gesture", "motion",
+            "wallpaper", "ringtone", "brightness", "flashlight",
+            "network", "telephony", "sim", "nfc", "hotspot",
+            "battery", "storage", "language", "datetime", "date_time"};
+        for (String t : tokens) if (p.contains(t)) return true;
+        return false;
+    }
+
+    /** Sensitive Settings screens stay blocked even though basic settings
+     *  are open: device admin, uninstall/force-stop
+     *  (app info), VPN, developer options, install-unknown-apps and
+     *  special-access pages. Matched on the activity class name, which
+     *  is vendor-specific but keeps these keywords across OEMs. */
+    public static boolean isSensitiveSettingsScreen(String className) {
+        if (className == null) return false;
+        String c = className.toLowerCase();
+        // The accessibility on/off screen itself is deliberately NOT
+        // blocked (Eyal, 31.12.2026): turning it off alerts the
+        // supervisor immediately instead of trapping the user.
+        String[] tokens = {"deviceadmin", "device_admin",
+            "uninstall", "installedappdetails", "appinfo", "app_info",
+            "applicationinfo", "manageapplications", "vpn",
+            "developer", "development", "unknownsources", "unknown_sources",
+            "installunknown", "specialaccess", "special_access",
+            "usageaccess", "notificationaccess", "adminsettings"};
+        for (String t : tokens) if (c.contains(t)) return true;
+        return false;
+    }
+
     public static boolean basicAllowed(Context c, String pkg) {
         org.json.JSONArray white = config(c).optJSONArray("whitelist_apps");
         if (white != null) {
@@ -462,14 +723,39 @@ public final class Store {
                 if (pkg.equals(white.optString(i))) return true;
             }
         }
-        if (pkg.contains("dialer") || pkg.contains("inputmethod")
-                || pkg.contains("smartcapture") || pkg.contains("incallui"))
+        // Exact essential packages only (no substring matching — a fake
+        // package named e.g. com.evil.dialer must not open by default).
+        if (pkg.equals(defaultDialer(c)) || pkg.equals(defaultIme(c))
+                || pkg.equals("com.android.dialer")
+                || pkg.equals("com.google.android.dialer")
+                || pkg.equals("com.samsung.android.dialer")
+                || pkg.equals("com.android.incallui")
+                || pkg.equals("com.samsung.android.incallui")
+                || pkg.equals("com.google.android.inputmethod.latin")
+                || pkg.equals("com.samsung.android.honeyboard")
+                || pkg.equals("com.touchtype.swiftkey")
+                || pkg.equals("com.microsoft.swiftkey")
+                || pkg.equals("com.samsung.android.smartcapture"))
             return true;
+        if (isBasicSettingsPackage(pkg)) {
+            org.json.JSONObject cfg0 = config(c);
+            if (cfg0.has("basic_settings") && !cfg0.optBoolean("basic_settings"))
+                return false;
+            return true;
+        }
         org.json.JSONArray list = config(c).optJSONArray("basic_apps");
         if (list != null) {
             for (int i = 0; i < list.length(); i++) {
                 if (pkg.equals(list.optString(i))) return true;
             }
+            // A basic_apps list published by an old panel (no
+            // basic_registry marker) only knew catalog+system apps and
+            // would silently close extra-basic apps that were open.
+            // Union it with the built-in list; a current panel sends
+            // basic_registry=1 with the full set and stays authoritative
+            // (explicit unchecking there still closes the app).
+            if (config(c).optInt("basic_registry", 0) < 1 && basicAllowed(pkg))
+                return true;
             return false;
         }
         if (!basicAllowed(pkg)) return false;
@@ -480,81 +766,185 @@ public final class Store {
                 && !cfg.optBoolean("basic_settings")) return false;
         return true;
     }
+    /** Open-by-default packages. GENERATED from data/registry.json
+     *  (catalog open + system_basic + extra_basic_open) by
+     *  tools/gen-registry.py — edit the registry, not this switch.
+     *  ChatGPT/Skype/Dropbox are closed by decision (30.12.2026). */
     public static boolean basicAllowed(String pkg) {
         switch (pkg) {
+            // BEGIN GENERATED BASIC OPEN (data/registry.json)
+            // catalog open-by-default (141)
             case "com.whatsapp":
-            case "com.whatsapp.w4b":
-            case "com.android.settings":
-            case "com.samsung.android.settings":
-            case "com.google.android.dialer":
-            case "com.samsung.android.dialer":
-            case "com.android.contacts":
-            case "com.samsung.android.app.contacts":
-            case "com.google.android.apps.messaging":
-            case "com.samsung.android.messaging":
-            case "com.android.mms":
-            case "com.google.android.GoogleCamera":
-            case "com.android.camera":
-            case "com.android.camera2":
-            case "com.sec.android.app.camera":
-            case "com.google.android.apps.photos":
-            case "com.sec.android.gallery3d":
-            case "com.samsung.android.gallery":
-            case "com.google.android.deskclock":
-            case "com.sec.android.app.clockpackage":
-            case "com.android.calculator2":
-            case "com.google.android.calculator":
-            case "com.sec.android.app.popupcalculator":
-            case "com.google.android.calendar":
-            case "com.samsung.android.calendar":
-            case "com.google.android.documentsui":
-            case "com.sec.android.app.myfiles":
-            case "com.google.android.apps.maps":
+            case "com.google.android.gm":
+            case "us.zoom.videomeetings":
+            case "com.google.android.apps.tachyon":
             case "com.waze":
-            // banks
-            case "com.leumi.leumiwallet":
-            case "com.ideomobile.hapoalim":
-            case "com.ideomobile.discount":
-            case "com.MizrahiTefahot.nh":
-            // health funds
-            case "clalit.android":
-            case "com.ideomobile.maccabi":
-            case "org.meuhedet.android":
-            case "leumit.mobile":
-            // government / transport / utilities
-            case "com.govil.mygov":
-            case "com.alert.meserhadash":
+            case "com.google.android.apps.maps":
             case "com.tranzmate":
             case "com.unicell.pangoandroid":
             case "air.com.cellogroup.Cellopark":
             case "co.hopon.client":
             case "com.pcentra.ravkavonlinemobile":
             case "com.gettaxi.android":
-            case "com.android.dialer":
-            case "com.samsung.android.contacts":
-            case "com.google.android.contacts":
-            case "com.android.messaging":
-            case "com.google.android.apps.nbu.files":
-            case "com.android.documentsui":
-            case "com.google.android.apps.tachyon":
-            case "com.google.android.apps.meetings":
-            case "us.zoom.videomeetings":
-            case "com.microsoft.teams":
-            case "com.skype.raider":
-            case "com.google.android.gm":
+            case "com.leumi.leumiwallet":
+            case "com.ideomobile.hapoalim":
+            case "com.ideomobile.discount":
+            case "com.MizrahiTefahot.nh":
+            case "clalit.android":
+            case "com.ideomobile.maccabi":
+            case "org.meuhedet.android":
+            case "leumit.mobile":
+            case "com.govil.mygov":
+            case "com.alert.meserhadash":
+            case "org.sefaria.sefaria":
+            case "com.google.android.apps.translate":
+            case "com.google.android.calendar":
+            case "com.google.android.deskclock":
+            case "com.google.android.calculator":
+            case "com.google.android.apps.photos":
             case "com.microsoft.office.outlook":
-            case "com.samsung.android.email.provider":
-            case "com.google.android.apps.docs":
+            case "com.microsoft.teams":
+            case "com.moblin.israeltrain":
+            case "com.egged.egg":
+            case "com.yandex.yango":
+            case "il.co.elal.mobile":
+            case "co.pushapp.israir":
+            case "com.fibi.nativeapp":
+            case "com.bankjerusalem":
+            case "com.bnhp.payments.paymentsapp":
+            case "com.payboxapp":
+            case "com.ideomobile.leumicard":
+            case "com.isracard.hatavot":
+            case "il.org.mda.mymada":
+            case "com.israelpost.israelpost":
+            case "com.ewavemobile.electriccompany":
+            case "il.co.bezeq.my":
+            case "net.linnovate.hidabroot":
+            case "inn.co.il":
+            case "kikar.hashabat":
+            case "co.bhol.app":
+            case "com.mogy.dafyomi":
+            case "com.tehilim.book":
+            case "com.rustybrick.siddur":
+            case "com.gindin.zmanim.android":
+            case "com.iend.hebrewcalendar":
+            case "org.chabad.mobile.he":
             case "com.google.android.apps.docs.editors.docs":
             case "com.google.android.apps.docs.editors.sheets":
-            case "com.google.android.apps.docs.editors.slides":
-            case "com.google.android.apps.drive":
-            case "com.dropbox.android":
             case "com.google.android.keep":
+            case "com.adobe.reader":
+            case "com.microsoft.office.word":
+            case "com.microsoft.office.excel":
+            case "com.accuweather.android":
+            case "com.gamma.scan":
+            case "com.Shufersal":
+            case "com.superup.ramilevy":
+            case "com.wolt.android":
+            case "com.tenbis.tbapp":
+            case "com.mercantile.bank":
+            case "com.bankyahav.app":
+            case "com.pagi.bank":
+            case "com.cal.il":
+            case "com.kolhalashon":
+            case "com.beinenu":
+            case "com.tfilon":
+            case "com.google.android.apps.authenticator2":
+            case "com.google.android.contacts":
+            case "com.google.android.apps.nbu.files":
+            case "com.google.android.apps.recorder":
+            case "com.sec.android.app.shealth":
+            case "com.google.android.apps.fitness":
+            case "com.qnomy.myvisit.app":
+            case "com.harel360rn":
+            case "com.menora_myway":
+            case "com.pepper.ldb":
+            case "com.masad.nativeapp":
+            case "rates.bankhadoar.co.il":
+            case "com.paypal.android.p2pmobile":
+            case "com.efobus.efobus30":
+            case "com.mosko.bus":
+            case "il.net.hot.serviceapp":
+            case "il.co.orange.app.myorange":
+            case "com.release.victory":
+            case "com.supersmart.android":
+            case "com.kspApp.app":
+            case "com.cellerium.client.zap":
+            case "il.co.PriceZ.android":
+            case "com.chp.mobile":
+            case "com.whatsapp.w4b":
+            case "com.appxy.tinyscanner":
+            case "com.azure.authenticator":
             case "com.samsung.android.app.notes":
             case "com.microsoft.office.onenote":
-            case "com.google.android.apps.translate":
-            case "com.google.android.apps.recorder":
+            case "com.google.android.apps.adm":
+            case "com.x8bit.bitwarden":
+            case "org.videolan.vlc":
+            case "com.samsung.android.oneconnect":
+            case "com.google.android.apps.chromecast.app":
+            case "com.google.ar.lens":
+            case "com.zozo.hebcal":
+            case "com.linkedin.android":
+            case "com.alljobs.jobssearch":
+            case "com.morning.mobileapp":
+            case "com.trello":
+            case "notion.id":
+            case "com.canva.editor":
+            case "com.monday.monday":
+            case "com.wix.android":
+            case "com.google.android.apps.classroom":
+            case "com.moodle.moodlemobile":
+            case "com.duolingo":
+            case "com.quizlet.quizletandroid":
+            case "com.microblink.photomath":
+            case "org.khanacademy.android":
+            case "org.coursera.android":
+            case "com.udemy.android":
+            case "com.mashov.main":
+            case "com.goldtouch.ct.yad2":
+            case "easy.co.il.easy3":
+            case "com.booking":
+            case "com.airbnb.android":
+            case "com.tripadvisor.tripadvisor":
+            case "net.skyscanner.android.main":
+            case "co.il.move_club.app1":
+            case "co.il.move_club.maccabiMove":
+            case "il.ac.cet.ntn":
+            case "com.torahanytime.betaapp":
+            case "com.classdojo.android":
+            case "com.google.android.apps.kids.familylink":
+            case "com.seacloud.bc":
+            case "com.life360.android.safetymapd":
+            case "com.hcceg.veg.compassionfree":
+            // system basic (24)
+            case "com.android.settings":
+            case "com.samsung.android.settings":
+            case "com.google.android.dialer":
+            case "com.samsung.android.dialer":
+            case "com.android.dialer":
+            case "com.google.android.apps.messaging":
+            case "com.samsung.android.messaging":
+            case "com.android.mms":
+            case "com.android.messaging":
+            case "com.google.android.GoogleCamera":
+            case "com.android.camera":
+            case "com.android.camera2":
+            case "com.sec.android.app.camera":
+            case "com.sec.android.gallery3d":
+            case "com.samsung.android.gallery":
+            case "com.sec.android.app.clockpackage":
+            case "com.android.calculator2":
+            case "com.sec.android.app.popupcalculator":
+            case "com.samsung.android.calendar":
+            case "com.android.contacts":
+            case "com.samsung.android.app.contacts":
+            case "com.samsung.android.contacts":
+            case "com.android.documentsui":
+            case "com.sec.android.app.myfiles":
+            // extra basic (legacy open, preserved) (86)
+            case "com.google.android.documentsui":
+            case "com.google.android.apps.meetings":
+            case "com.samsung.android.email.provider":
+            case "com.google.android.apps.docs.editors.slides":
             case "com.sec.android.app.voicenote":
             case "com.samsung.android.voicenote":
             case "com.google.android.apps.wellbeing":
@@ -567,12 +957,8 @@ public final class Store {
             case "com.google.android.apps.nbu.paisa.user":
             case "com.samsung.android.spay":
             case "com.google.android.apps.walletnfcrel":
-            case "com.fibi.nativeapp":
-            case "com.bankjerusalem":
             case "com.onezero.app":
             case "com.pepper.app":
-            case "com.ideomobile.leumicard":
-            case "com.isracard.hatavot":
             case "com.cal.mobile":
             case "com.amex.mobile":
             case "com.bit.app":
@@ -588,17 +974,13 @@ public final class Store {
             case "com.leumit.app":
             case "il.gov.health":
             case "com.mda.app":
-            case "il.org.mda.mymada":
             case "il.gov.mygov":
             case "com.govil.govid":
             case "il.gov.population":
             case "com.btl.app":
             case "il.gov.tax":
-            case "com.ewavemobile.electriccompany":
             case "com.mekorot.app":
-            case "com.israelpost.israelpost":
             case "il.co.post":
-            case "il.co.bezeq.my":
             case "com.hot.app":
             case "com.yes.app":
             case "com.partner.app":
@@ -609,69 +991,44 @@ public final class Store {
             case "com.sygic.aura":
             case "com.rail.app":
             case "il.co.rail":
-            case "com.egged.egg":
             case "com.dan.app":
             case "com.metropoline.app":
             case "com.kavim.app":
             case "com.superbus.app":
             case "com.afikim.app":
             case "com.nateev.app":
-            case "com.yandex.yango":
             case "com.uber.app":
             case "com.lyft.app":
             case "com.bolt.app":
-            case "co.pushapp.israir":
-            case "il.co.elal.mobile":
             case "com.arkia.app":
-            case "com.Shufersal":
-            case "com.superup.ramilevy":
             case "com.victory.app":
             case "com.yochananof.app":
-            case "com.wolt.android":
-            case "com.tenbis.tbapp":
             case "com.cibus.app":
-            case "org.sefaria.sefaria":
-            case "org.chabad.mobile.he":
             case "org.chabad.mitzvot":
-            case "com.tehilim.book":
             case "il.co.siddur":
-            case "com.rustybrick.siddur":
             case "org.torah.app":
-            case "com.gindin.zmanim.android":
             case "il.co.zmanim":
             case "com.shabbat.app":
             case "com.kosher.app":
-            case "net.linnovate.hidabroot":
             case "il.co.hidabroot":
-            case "inn.co.il":
             case "il.co.inn":
-            case "kikar.hashabat":
             case "il.co.kikar":
-            case "co.bhol.app":
             case "il.co.bhol":
             case "com.mishnah.app":
             case "com.gemara.app":
             case "org.dafyomi.app":
-            case "com.mogy.dafyomi":
             case "com.tanach.app":
             case "org.tanach.app":
             case "com.chumash.app":
-            case "com.iend.hebrewcalendar":
             case "il.co.luach":
             case "com.hebrewcalendar.app":
             case "com.google.android.apps.weather":
             case "com.samsung.android.weather":
-            case "com.accuweather.android":
             case "com.weather.Weather":
             case "com.google.android.apps.bard":
-            case "com.openai.chatgpt":
-            case "com.adobe.reader":
-            case "com.microsoft.office.word":
-            case "com.microsoft.office.excel":
             case "com.google.zxing.client.android":
-            case "com.gamma.scan":
-            case "com.teamviewer.teamviewer.market.mobile":
-            case "com.anydesk.anydeskandroid":
+            // Closed by decision (not open): com.openai.chatgpt, com.skype.raider, com.dropbox.android
+            // END GENERATED BASIC OPEN
                 return true;
             default:
                 return false;
@@ -800,6 +1157,14 @@ public final class Store {
                 else Net.clearRetainedRequest(c, o.optString("code"));
             }
             prefs(c).edit().putString("requests", out.toString()).apply();
+            // Stage 1: mark the Firestore request handled so polling does
+            // not resurrect it (partial update, other fields stay).
+            try {
+                JSONObject upd = new JSONObject();
+                upd.put("status", "handled");
+                upd.put("handled_ts", System.currentTimeMillis());
+                Fs.updateDoc(c, "requests", id, upd);
+            } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
         } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
     }
 
@@ -935,9 +1300,51 @@ public final class Store {
         try { return new JSONArray(prefs(c).getString("inbox", "[]")); }
         catch (Exception e) { return new JSONArray(); }
     }
-    public static String requestCode(Context c) { return prefs(c).getString("request_code", ""); }
+    public static String requestCode(Context c) {
+        String stored = prefs(c).getString("request_code", "");
+        String plain = SecureStore.decrypt(stored);
+        if (plain.length() > 0 && !SecureStore.isEncrypted(stored))
+            prefs(c).edit().putString("request_code",
+                SecureStore.encrypt(plain)).apply();
+        return plain;
+    }
     public static void setRequestCode(Context c, String code) {
-        prefs(c).edit().putString("request_code", code.trim()).apply();
+        prefs(c).edit().putString("request_code",
+            SecureStore.encrypt(code == null ? "" : code.trim())).apply();
+    }
+    /** Hash of my request code, published in my devices doc so the
+     *  supervisor can verify an entered code himself instead of trusting
+     *  a code_ok flag computed on the protected phone. Salted with the
+     *  device code; readable only by main/supervisors/owner (rules). */
+    public static String requestCodeHash(Context c) {
+        String rc = requestCode(c);
+        if (rc.length() == 0) return "";
+        return sha256("reqcode:" + normalizeCode(code(c)) + ":" + rc);
+    }
+    public static boolean verifyEnteredCode(String deviceCode,
+                                              String entered, String hash) {
+        if (entered == null || entered.length() == 0
+                || hash == null || hash.length() == 0) return false;
+        String calc = sha256("reqcode:" + normalizeCode(deviceCode)
+            + ":" + entered.trim());
+        return MessageDigest.isEqual(calc.getBytes(StandardCharsets.UTF_8),
+            hash.getBytes(StandardCharsets.UTF_8));
+    }
+    public static void updateDeviceReqHash(Context c, String code, String hash) {
+        try {
+            if (hash == null || hash.length() == 0) return;
+            JSONArray a = devices(c);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject d = a.getJSONObject(i);
+                if (d.optString("code").equals(normalizeCode(code)))
+                    d.put("req_code_hash", hash);
+            }
+            saveDevices(c, a);
+        } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
+    }
+    public static String deviceReqHash(Context c, String code) {
+        JSONObject d = device(c, code);
+        return d == null ? "" : d.optString("req_code_hash");
     }
     public static boolean darkMode(Context c) { return prefs(c).getBoolean("dark_mode", false); }
     public static void setDarkMode(Context c, boolean dark) {

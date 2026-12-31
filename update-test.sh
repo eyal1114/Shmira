@@ -13,8 +13,8 @@ sed -i 's/com.shmira.app.fileprovider/com.shmira.test.fileprovider/' src/com/shm
 sed -i 's/com.shmira.app.UPDATE/com.shmira.test.UPDATE/' src/com/shmira/app/Store.java
 # version from main build.sh
 VER=$(grep -oE 'VERSION_NAME="[^"]*"' ../shmira/build.sh | cut -d'"' -f2)
-CODE=$(grep -oE '\-\-version-code [0-9]+' ../shmira/build.sh | grep -oE '[0-9]+')
-sed -i -E "s/VERSION_NAME=\"[^\"]*\"/VERSION_NAME=\"$VER\"/; s/--version-code [0-9]+/--version-code $CODE/; s/--version-name [0-9.]+/--version-name $VER/" build.sh
+CODE=$(grep -oE 'VERSION_CODE=[0-9]+' ../shmira/build.sh | grep -oE '[0-9]+')
+sed -i -E "s/VERSION_NAME=\"[^\"]*\"/VERSION_NAME=\"$VER\"/; s/VERSION_CODE=[0-9]+/VERSION_CODE=$CODE/" build.sh
 # test patches: open as protected, code gen on open, test entry button
 python3 - <<'PY'
 p='src/com/shmira/app/MainActivity.java'; s=open(p).read()
@@ -35,7 +35,8 @@ new='''        c.addView(switchSide);
                 Invite.setActivated(MainActivity.this, "user", Invite.MAIN_EMAIL);
                 Invite.setSubscription(MainActivity.this, 0);
                 if (Store.code(MainActivity.this).length() == 0) Store.setCode(MainActivity.this, Store.newCode());
-                getSharedPreferences("shmira", MODE_PRIVATE).edit().putString("my_name", "משתמש בדיקה").putString("acc_user", "test@shmira.local").apply();
+                getSharedPreferences("shmira", MODE_PRIVATE).edit().putString("my_name", "משתמש בדיקה").apply();
+                getSharedPreferences("shmira_fb", MODE_PRIVATE).edit().putString("fb_email", "test@shmira.local").apply();
                 Store.setMyPhone(MainActivity.this, "0500000000");
                 try { GuardService.start(MainActivity.this); } catch (Exception ignored) {}
                 Invite.publishRegistration(MainActivity.this);

@@ -3,21 +3,22 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>שמירה — פאנל ניהול מרכזי</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;900&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <style>
-:root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--border:#e2e8f0;--primary:#1d4ed8;--ok:#10b981;--warn:#f59e0b;--bad:#ef4444;--side:#0f172a}
-body.dark{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155}
+:root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--border:#e2e8f0;--primary:#1d4ed8;--ok:#047857;--warn:#b45309;--bad:#b91c1c;--side:#0f172a}
+body.dark{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#cbd5e1;--border:#334155;--primary:#2563eb;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
 *{box-sizing:border-box;font-family:'Heebo',sans-serif}
 body{margin:0;background:var(--bg);color:var(--ink)}
 #login{position:fixed;inset:0;background:#0f172af5;z-index:50;display:flex;align-items:center;justify-content:center}
 .loginCard{background:#1e293b;color:#f1f5f9;border-radius:20px;padding:34px;width:min(430px,92vw);text-align:center}
-input,select,textarea{padding:11px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--ink);font-size:15px;margin:4px 0;width:100%}
+input,select,textarea{min-height:48px;padding:11px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--ink);font-size:15px;margin:4px 0;width:100%}
 .loginCard input{background:#0b1220;color:#f1f5f9;border-color:#334155}
-button{padding:10px 16px;border:0;border-radius:10px;background:#e2e8f0;color:#0f172a;font-size:14px;cursor:pointer;margin:3px}
+button{min-height:48px;min-width:48px;padding:10px 16px;border:0;border-radius:10px;background:#e2e8f0;color:#0f172a;font-size:14px;cursor:pointer;margin:3px}
 body.dark button{background:#334155;color:#f1f5f9}
 button.primary{background:var(--primary);color:#fff;font-weight:700}
 button.good{background:#065f46;color:#fff}button.danger{background:#7f1d1d;color:#fff}
@@ -39,12 +40,13 @@ body.dark .pill{background:#334155}.pill.ok{background:#d1fae5;color:#065f46}
 table{width:100%;border-collapse:collapse}th,td{padding:10px;border-bottom:1px solid var(--border);text-align:right}
 tr.clickable{cursor:pointer}tr.clickable:hover{background:#1d4ed812}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}
-.badge{background:var(--bad);color:#fff;border-radius:999px;padding:0 8px;font-size:12px}
+.badge{background:#b91c1c;color:#fff;border-radius:999px;padding:0 8px;font-size:12px}
 .row{display:flex;align-items:center;gap:10px;margin:8px 0}.row label{flex:1}
 input[type=color]{width:62px;height:40px;padding:2px;flex:none}
 input[type=checkbox]{width:auto;transform:scale(1.3)}
-.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:7px}
-.appChk{display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:9px;cursor:pointer}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:6px}
+.storeSearch{margin:0 0 10px}
+.appChk{display:flex;gap:7px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:7px 8px;cursor:pointer;font-size:14px;min-height:48px}
 #log{font-size:13px;color:var(--muted);max-height:300px;overflow:auto;white-space:pre-wrap}
 .module{display:none}.module.on{display:block}
 .grid2{display:grid;grid-template-columns:1fr 360px;gap:20px}@media(max-width:1000px){.grid2{grid-template-columns:1fr}.layout{grid-template-columns:1fr}aside{position:static;height:auto}}
@@ -60,7 +62,7 @@ canvas{width:100%;height:180px}
 </head>
 <body>
 <div id="login"><div class="loginCard">
-  <div style="font-size:56px">🛡️</div><h2>פאנל ניהול שמירה</h2>
+  <img src="icon.png" alt="שמירה" style="width:96px;height:96px;border-radius:22px"><h2>פאנל ניהול שמירה</h2>
   <div style="color:#94a3b8;margin-bottom:12px">כניסת מפקח ראשי עם חשבון Google</div>
   <button class="primary" style="width:100%;padding:13px" onclick="loginGoogle()">התחבר עם Google</button>
   <div id="loginStatus" style="color:#fca5a5;margin-top:10px"></div>
@@ -68,7 +70,7 @@ canvas{width:100%;height:180px}
 
 <div class="layout">
 <aside>
-  <h1>🛡️ שמירה</h1><div class="sub">פאנל ניהול מרכזי</div>
+  <h1 style="display:flex;align-items:center;gap:10px"><img src="icon.png" alt="שמירה" style="width:40px;height:40px;border-radius:10px">שמירה</h1><div class="sub">פאנל ניהול מרכזי</div>
   <nav class="nav" id="nav"></nav>
   <div style="margin-top:20px;padding:0 8px" class="muted" id="who"></div>
   <button onclick="document.body.classList.toggle('dark')" style="width:100%">🌙 מצב כהה / בהיר</button>
@@ -94,14 +96,33 @@ canvas{width:100%;height:180px}
 </div>
 <script>
 const $=id=>document.getElementById(id);
-const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s||'').replace(/[&<>"'`]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[c]));
+// Dynamic values never enter inline handlers (injection fix 31.12.2026):
+// templates carry data-act/data-* and one delegated listener dispatches.
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]'); if(!el)return;
+  const a=el.dataset.act;
+  if(a==='open-device')openDevice(el.dataset.code);
+  else if(a==='revoke-sup')revokeSupervisor(el.dataset.email);
+  else if(a==='remove-list')removeFromList(el.dataset.key,el.dataset.pkg);
+  else if(a==='approve')approve(el.dataset.id,parseInt(el.dataset.minutes));
+  else if(a==='approve-all')approveAll(el.dataset.id);
+  else if(a==='deny')deny(el.dataset.id);
+  else if(a==='show-mod')showMod(el.dataset.mod);
+  else if(a==='del-page'){studio.pages.splice(parseInt(el.dataset.i),1);saveStudio();renderStudio();}
+});
+document.addEventListener('change',e=>{
+  const el=e.target.closest('[data-act-change]'); if(!el)return;
+  if(el.dataset.actChange==='set-app')setApp(el.dataset.pkg,el.checked);
+});
 let devices=JSON.parse(localStorage.getItem('shmira_devices')||'[]');
 let requests=[],appsByCode={},audit=JSON.parse(localStorage.getItem('shmira_audit')||'[]');
 let selected=null,blocksToday=0,currentMod='dash';
+let supervisors=[],events=[],seenEventIds=new Set(JSON.parse(localStorage.getItem('shmira_seen_events')||'[]'));
 const MODS=[['dash','📊 דשבורד'],['devices','📱 משתמשים ומכשירים'],['store','🏪 חנות וכללי סינון'],
  ['queue','✉️ מוקד בקשות'],['studio','🎨 עורך אפליקציה'],['msg','📩 הודעות ותפוצה'],
  ['ota','⬆️ עדכוני תוכנה'],['lists','⚪⚫ רשימה לבנה / שחורה'],['supervisors','🛡 מפקחים'],['audit','🧾 יומן ביקורת']];
-$('nav').innerHTML=MODS.map(m=>`<button data-mod="${m[0]}" onclick="showMod('${m[0]}')">${m[1]}</button>`).join('');
+$('nav').innerHTML=MODS.map(m=>`<button data-mod="${m[0]}" data-act="show-mod">${m[1]}</button>`).join('');
 function showMod(m){ currentMod=m;
   $('globalSearch').style.display=(m==='devices')?'':'none';
   document.querySelectorAll('.module').forEach(e=>e.classList.remove('on'));
@@ -109,28 +130,21 @@ function showMod(m){ currentMod=m;
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.mod===m));
   renderAll();
 }
-const client=mqtt.connect('wss://broker.hivemq.com:8884/mqtt',{clientId:'shmira-admin-'+Math.random().toString(16).slice(2,10)});
-client.on('connect',()=>{ $('conn').textContent='מחובר לשרת ✓'; $('conn').className='pill ok';
-  devices.forEach(subscribe); renderAll(); });
-client.on('message',(topic,payload)=>{ try{ handle(topic,JSON.parse(payload.toString())); }catch(e){} });
+// Panel talks Firestore only.
+$('conn').textContent='מחובר לשרת ✓'; $('conn').className='pill ok';
 
 async function sha256hex(t){ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));
   return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
-async function topicBase(code){ const n=code.toUpperCase().replace(/[^A-Z0-9]/g,'');
-  return 'shmira1/'+(await sha256hex('shmira:'+n)).slice(0,36); }
-async function subscribe(d){ d.base=await topicBase(d.code); client.subscribe(d.base+'/up'); }
-function save(){ localStorage.setItem('shmira_devices',JSON.stringify(devices.map(({base,...d})=>d))); }
-function logAudit(action){ audit.unshift({ts:Date.now(),who:sessionStorage.getItem('shmira_supervisor')||'',action});
-  audit=audit.slice(0,200); localStorage.setItem('shmira_audit',JSON.stringify(audit)); }
-function base(type){ return {v:1,id:crypto.randomUUID(),from:'guardian',type,ts:Date.now()}; }
-async function publish(d,msg){ if(!d.base) await subscribe(d); client.publish(d.base+'/down',JSON.stringify(msg)); }
 function publishAll(msg){ devices.forEach(d=>publish(d,msg)); }
 
-const MAIN_EMAIL='eyalyagen123@gmail.com';
-firebase.initializeApp({apiKey:"AIzaSyCpNzmbBMioO96l8UmZPb8vVYqETfvIt-g",
-  authDomain:"shmira-936c9.firebaseapp.com",projectId:"shmira-936c9",
-  storageBucket:"shmira-936c9.firebasestorage.app",messagingSenderId:"166293964604",
-  appId:"1:166293964604:web:a4e2bd695007d75805c039"});
+// BEGIN GENERATED CONSTANTS — do not edit by hand; run: python3 tools/gen-registry.py
+const MAIN_EMAIL="eyalyagen123@gmail.com";
+const FIREBASE_CONFIG={"apiKey": "AIzaSyCpNzmbBMioO96l8UmZPb8vVYqETfvIt-g", "authDomain": "shmira-936c9.firebaseapp.com", "projectId": "shmira-936c9", "storageBucket": "shmira-936c9.firebasestorage.app", "messagingSenderId": "166293964604", "appId": "1:166293964604:web:a4e2bd695007d75805c039"};
+const DESIGN_DEFAULTS={"primary": "#1d4ed8", "success": "#047857", "bg": "#f8fafc", "card": "#ffffff", "ink": "#0f172a", "app_name": "שמירה", "status_text": "המכשיר מוגן ופעיל", "plan_name": "מורחב"};
+const PROFILES={"basic": {"label": "בסיסי", "packages": ["com.whatsapp", "com.waze", "com.google.android.dialer", "com.android.settings"]}, "strict": {"label": "מחמיר", "packages": ["com.google.android.dialer", "com.android.settings"]}, "expanded": {"label": "מורחב", "packages": "ALL_BASIC_OPEN"}};
+const SUBSCRIPTION_DURATIONS=[{"days": 7, "label": "שבוע (7 ימים)"}, {"days": 30, "label": "חודש (30 יום)"}, {"days": 90, "label": "3 חודשים (90 יום)"}, {"days": 365, "label": "שנה (365 יום)"}, {"days": 0, "label": "ללא הגבלה"}];
+// END GENERATED CONSTANTS
+firebase.initializeApp(FIREBASE_CONFIG);
 async function loginGoogle(){
   $('loginStatus').textContent='פותח התחברות Google…';
   try{
@@ -149,24 +163,8 @@ async function enterPanel(user){
   $('login').style.display='none';
   $('who').textContent='מחובר: '+user.email+' (מפקח ראשי)';
   logAudit('כניסה לפאנל עם Google');
-  // load protected devices registered under main supervisor
-  const h=(await sha256hex(MAIN_EMAIL)).slice(0,24);
-  const topic='shmira1/reg-'+h+'/+';
-  const handler=(t,payload)=>{ if(!t.startsWith('shmira1/reg-'+h+'/')) return;
-    try{ const o=JSON.parse(payload.toString());
-      let ex=o.code&&devices.find(d=>d.code===o.code);
-      if(!ex&&o.name){ const same=devices.find(d=>(d.name||'').toLowerCase()===o.name.toLowerCase());
-        if(same&&(o.ts||0)>=(same.registered||0)){ same.code=o.code; same.base=null; same.failed=false;
-          subscribe(same); ex=same; } }
-      if(ex){ ex.registered=o.registered||o.ts||ex.registered||0; ex.expires=o.expires||0;
-        if(o.name)ex.name=o.name; if(o.phone)ex.phone=o.phone; if(o.device_id)ex.device_id=o.device_id; if(o.email)ex.username=o.email; save(); renderAll(); }
-      if(o.code&&!ex){
-        const d={code:o.code,name:o.name||'',phone:o.phone||'',username:o.email||'',device_id:o.device_id||'',device:o.model||'',status:'',last:0,registered:o.registered||o.ts||0,expires:o.expires||0};
-        devices.push(d); save(); subscribe(d); renderAll();
-      } }catch(e){} };
-  client.on('message',handler); client.subscribe(topic);
-  // keep listening: new devices appear live without refresh
-  devices.forEach(subscribe); renderAll();
+  // Devices load from Firestore snapshot (loadFirestoreDevices).
+  renderAll();
 }
 firebase.auth().onAuthStateChanged(u=>{ if(u){ enterPanel(u); loadFirestoreDevices(); } });
 function loadFirestoreDevices(){
@@ -177,9 +175,72 @@ function loadFirestoreDevices(){
       ex.name=d.name||ex.name; ex.phone=d.phone||ex.phone;
       ex.username=d.email||ex.username; ex.device=d.model||ex.device; ex.device_id=d.device_id||ex.device_id;
       ex.registered=d.registered||ex.registered; ex.expires=d.expires||ex.expires;
+      ex.req_code_hash=d.req_code_hash||ex.req_code_hash;
+      // Stage 2: status + app list also arrive from Firestore devices doc.
+      if(d.status_ts&&(d.status_ts>(ex.status_ts||0))){ ex.status_ts=d.status_ts;
+        ex.last=Math.max(ex.last||0,d.status_ts);
+        ex.status='הגנה '+(d.protection?'פעילה':'כבויה')+' • נגישות '+(d.accessibility?'פעילה':'כבויה')
+          +' • הגנה מהסרה '+(d.device_admin?'פעילה':'כבויה!')
+          +(d.app_version?' • גרסה '+d.app_version:''); }
+      if(d.apps_ts&&d.apps_json&&(d.apps_ts>(ex.apps_ts||0))){ ex.apps_ts=d.apps_ts;
+        try{ appsByCode[d.code]=JSON.parse(d.apps_json); }catch(e){} }
     });
-    saveDevices(); renderAll();
+    save(); renderAll();
   },err=>console.warn('firestore',err)); }catch(e){}
+  // Pending requests arrive from Firestore.
+  try{ firebase.firestore().collection('requests').where('status','==','pending')
+    .onSnapshot(snap=>{
+      snap.forEach(doc=>{ const m=doc.data(); const id=m.req_id||m.id||doc.id;
+        if(m.type!=='request') return;
+        if(Date.now()-(m.ts||0)>7*24*3600000) return;
+        if(!requests.find(r=>r.id===id))
+          requests.unshift({id,code:m.device_code,pkg:m.pkg,label:m.label,
+            reason:m.reason||'',name:m.owner||m.name||'',
+            entered:m.entered_code||m.code_entered||''});
+      });
+      renderAll();
+    },err=>console.warn('firestore requests',err)); }catch(e){}
+  // Protected events: blocked attempts, installs, Play exit, ack.
+  try{ firebase.firestore().collection('events').where('status','==','new')
+    .onSnapshot(snap=>{
+      const today=new Date(); today.setHours(0,0,0,0);
+      let blocks=0;
+      snap.forEach(doc=>{ const m=doc.data(); const id=m.id||doc.id;
+        if(m.type==='blocked'&&(m.ts||0)>=today.getTime()) blocks++;
+        if(!events.find(e=>e.id===id))
+          events.unshift(Object.assign({id},m));
+        if(!seenEventIds.has(id)){ seenEventIds.add(id);
+          logAudit('אירוע ממכשיר: '+eventText(m)); }
+      });
+      blocksToday=blocks;
+      events.sort((a,b)=>(b.ts||0)-(a.ts||0)); events=events.slice(0,100);
+      localStorage.setItem('shmira_seen_events',
+        JSON.stringify([...seenEventIds].slice(-300)));
+      renderAll();
+    },err=>console.warn('firestore events',err)); }catch(e){}
+  // Sub-supervisors auto-created on invite redemption.
+  try{ firebase.firestore().collection('supervisors')
+    .where('main','==',MAIN_EMAIL).onSnapshot(snap=>{
+      supervisors=[]; snap.forEach(doc=>supervisors.push(
+        Object.assign({email:doc.id},doc.data())));
+      renderAll();
+    },err=>console.warn('firestore supervisors',err)); }catch(e){}
+}
+function eventText(m){
+  const who=(m.device||m.owner||m.email||'מכשיר');
+  if(m.type==='blocked') return who+' ניסה לפתוח חסום: '+(m.label||m.pkg||'');
+  if(m.type==='installing') return who+' מתקין מהחנות הכשרה: '+(m.label||m.pkg||'');
+  if(m.type==='installed_ok') return who+' התקין: '+(m.label||m.pkg||'');
+  if(m.type==='installed_blocked') return '⚠ '+who+' התקין מחוץ לחנות (חסום): '+(m.label||m.pkg||'');
+  if(m.type==='play_closed') return who+' יצא מ-Google Play: '+(m.label||m.pkg||'');
+  if(m.type==='protection_off') return '⚠ ההגנה כובתה במכשיר: '+who;
+  if(m.type==='accessibility_off') return '⚠ הנגישות כובתה במכשיר: '+who;
+  if(m.type==='admin_disable_requested') return '⚠ ניסיון לכבות את הגנת ההסרה: '+who;
+  if(m.type==='admin_off') return '⚠ הגנת ההסרה כובתה — אפשר להסיר את שמירה: '+who;
+  if(m.type==='admin_on') return 'הגנת ההסרה הופעלה: '+who;
+  if(m.type==='protection_restored') return '✓ ההגנה חזרה לפעול במלואה: '+who;
+  if(m.type==='ack') return who+': '+(m.text||'אישור ביצוע');
+  return who+': '+(m.type||'אירוע');
 }
 async function logout(){ sessionStorage.removeItem('shmira_supervisor'); try{await firebase.auth().signOut();}catch(e){} location.reload(); }
 
@@ -187,36 +248,21 @@ let pendingAdd=null;
 async function addDevice(){
   const code=$('devCode').value.trim();
   if(code.replace(/[^A-Za-z0-9]/g,'').length<12){ alert('הזן קוד חיבור מלא'); return; }
-  const d={code,name:$('devName').value.trim(),phone:$('devPhone').value.trim(),username:'',device:'',status:'',last:0};
-  await subscribe(d); pendingAdd=d;
-  publish(d,base('ping')); publish(d,base('sync_request'));
-  const start=Date.now();
-  const iv=setInterval(()=>{ if(d.last>0){ clearInterval(iv);
-      if(!devices.find(x=>x.code===code)) devices.push(d);
-      save(); selected=code; logAudit('הוספת מכשיר '+(d.name||code)); renderAll(); }
-    else if(Date.now()-start>20000){ clearInterval(iv);
-      alert('המכשיר לא נמצא ✗'); client.unsubscribe(d.base+'/up'); }
-    else publish(d,base('ping')); },2000);
+  try{
+    const doc=await firebase.firestore().collection('devices').doc(code.toUpperCase().replace(/[^A-Z0-9]/g,'')).get();
+    if(!doc.exists){ alert('המכשיר לא נמצא ✗'); return; }
+    const o=doc.data();
+    if(!devices.find(x=>x.code===code))
+      devices.push({code,name:$('devName').value.trim()||o.name||'',phone:$('devPhone').value.trim()||o.phone||'',
+        username:o.email||'',device:o.model||'',device_id:o.device_id||'',status:'',last:o.status_ts||0,
+        registered:o.registered||0,expires:o.expires||0});
+    save(); selected=code; logAudit('הוספת מכשיר '+code); renderAll();
+  }catch(e){ alert('המכשיר לא נמצא ✗'); }
 }
-function handle(topic,msg){
-  if(msg.from!=='protected') return;
-  let d=devices.find(x=>x.base&&topic.startsWith(x.base));
-  if(!d&&pendingAdd&&pendingAdd.base&&topic.startsWith(pendingAdd.base)) d=pendingAdd;
-  if(!d) return;
-  d.last=Date.now(); d.failed=false; if(msg.device_id)d.device_id=msg.device_id;
-  if(msg.owner)d.name=msg.owner; if(msg.phone)d.phone=msg.phone;
-  if(msg.username)d.username=msg.username; if(msg.device)d.device=msg.device;
-  if(msg.type==='status'||msg.type==='announce')
-    d.status='הגנה '+(msg.protection?'פעילה':'כבויה')+' • נגישות '+(msg.accessibility?'פעילה':'כבויה');
-  if(msg.type==='ping') publish(d,base('pong'));
-  if(msg.type==='request'&&!requests.find(r=>r.id===(msg.req_id||msg.id)))
-    requests.unshift({id:msg.req_id||msg.id,code:d.code,pkg:msg.pkg,label:msg.label,name:d.name});
-  if(msg.type==='apps'){ if(msg.reset)appsByCode[d.code]=[];
-    appsByCode[d.code]=(appsByCode[d.code]||[]).concat(msg.apps||[]); }
-  if(msg.type==='blocked') blocksToday++;
-  save(); renderAll();
-}
-function lastText(d){ if(d.failed)return '<span class="bad">לא ענה ✗</span>';
+function isTestDevice(d){ const h=((d.name||'')+' '+(d.username||'')+' '+(d.email||'')+' '+(d.phone||'')).toLowerCase();
+  return h.includes('בדיקה')||h.includes('test@shmira')||h.includes('0500000000'); }
+function lastText(d){ if(isTestDevice(d))return '<span class="muted">🧪 בדיקה מקומית — בלי Google</span>';
+  if(d.failed)return '<span class="bad">לא ענה ✗</span>';
   if(!d.last)return '<span class="bad">עוד לא נראה</span>';
   const m=Math.floor((Date.now()-d.last)/60000);
   return m<16?'<span class="ok">מחובר ✓</span>':'<span class="warn">לפני '+m+' דק׳</span>'; }
@@ -227,19 +273,44 @@ setInterval(()=>{ if(sessionStorage.getItem('shmira_supervisor')) renderAll(); }
 setInterval(()=>{ if(sessionStorage.getItem('shmira_supervisor'))
   devices.forEach(d=>{publish(d,base('ping'));publish(d,base('sync_request'));}); },120000);
 function dedupeDevices(){
-  const byName={};
-  devices.forEach(d=>{const k=((d.email||d.username||'')+'|'+(d.device_id||d.name||d.code||'')).toLowerCase();
-    if(!byName[k]||(d.last||0)>(byName[k].last||0))byName[k]=d;});
-  devices=Object.values(byName);
+  // Identity = email + device_id. A bare record (no email, no device_id)
+  // merges into the full record of the same device (same name or phone).
+  const bare=d=>!(d.email||d.username)&&!d.device_id;
+  const idName=d=>((d.owner||d.name||'')+'').trim().toLowerCase();
+  const score=d=>((d.email||d.username)?2:0)+(d.device_id?2:0)+(d.status?1:0)+(d.phone?1:0);
+  const same=(a,b)=>{
+    if(a.code&&a.code===b.code)return true;
+    if(a.device_id&&a.device_id===b.device_id)return true;
+    const ua=(a.email||a.username||'').toLowerCase(),ub=(b.email||b.username||'').toLowerCase();
+    if(ua&&ua===ub)return true;
+    if(bare(a)!==bare(b)){
+      if(idName(a)&&idName(a)===idName(b))return true;
+      const pa=(a.phone||'').replace(/\D/g,''),pb=(b.phone||'').replace(/\D/g,'');
+      if(pa.length>=7&&pa===pb)return true;
+    }
+    return false;
+  };
+  let merged=true;
+  while(merged){ merged=false;
+    for(let i=0;i<devices.length&&!merged;i++)for(let j=i+1;j<devices.length;j++){
+      if(!same(devices[i],devices[j]))continue;
+      const keep=score(devices[i])>score(devices[j])||(score(devices[i])===score(devices[j])&&(devices[i].last||0)>=(devices[j].last||0))?devices[i]:devices[j];
+      const drop=keep===devices[i]?devices[j]:devices[i];
+      Object.keys(drop).forEach(k=>{if(!keep[k]&&drop[k])keep[k]=drop[k];});
+      keep.last=Math.max(keep.last||0,drop.last||0);
+      if(selected===drop.code)selected=keep.code;
+      devices=devices.filter(d=>d!==drop);
+      merged=true;break;
+    }
+  }
   if(selected&&!devices.find(d=>d.code===selected))selected=devices.length?devices[0].code:null;
-  devices.forEach(subscribe);
 }
 function renderAll(){ dedupeDevices();
   $('bell').textContent='🔔 '+requests.length+' בקשות';
   if(currentMod==='dash') renderDash();
   if(currentMod==='devices') renderDevices();
   if(currentMod==='store') renderStore();
-  if(currentMod==='queue') renderQueue();
+  if(currentMod==='queue'){ renderQueue(); verifyRequestCodes(); }
   if(currentMod==='studio') renderStudio();
   if(currentMod==='msg') renderMsg();
   if(currentMod==='ota') renderOta();
@@ -260,9 +331,14 @@ async function publishInvite(kind,days){
   let code=''; const arr=new Uint8Array(8); crypto.getRandomValues(arr);
   arr.forEach(b=>code+=chars[b%chars.length]);
   const topic='shmira1/inv-'+(await sha256hex('invite:'+code)).slice(0,36);
-  const payload={kind,main:MAIN_EMAIL,ts:Math.floor(Date.now()/1000),days};
+  const payload={kind,main:MAIN_EMAIL,ts:Math.floor(Date.now()/1000),days,status:'active'};
   if(kind==='supervisor') payload.devices=devices.map(d=>d.code);
-  client.publish(topic,JSON.stringify(payload),{retain:true});
+  // Stage 2: mirror invite to Firestore config (same doc id as Android).
+  try{ const inv=Object.assign({},payload);
+    // devices stays a real Firestore array for sub-supervisor rules.
+    await firebase.firestore().collection('config')
+      .doc('invite-'+(await sha256hex('invite:'+code)).slice(0,24)).set(inv);
+  }catch(e){ console.warn('firestore invite',e); }
   logAudit('יצירת קוד '+kind+' ל-'+days+' ימים');
   return code;
 }
@@ -288,22 +364,21 @@ function renderDash(){
   </div>
   <div class="card"><h2>מכשירים אחרונים</h2>
   <table><tr><th>משתמש</th><th>טלפון</th><th>מכשיר</th><th>סטטוס</th><th>חיבור</th><th>רישום ותוקף</th></tr>
-  ${filtered().map(d=>`<tr class="clickable" onclick="openDevice('${d.code}')">
+  ${filtered().map(d=>`<tr class="clickable" data-act="open-device" data-code="${esc(d.code)}">
     <td><b>${esc(d.name||'—')}</b> ${d.username?'<span class="muted">@'+esc(d.username)+'</span>':''}</td>
     <td>${esc(d.phone||'')}</td><td>${esc(d.device||'')}</td>
     <td>${esc(d.status||'')}</td><td>${lastText(d)}</td><td>${subText(d)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">אין מכשירים — הוסף במסך משתמשים ומכשירים</td></tr>'}
-  </table></div>`;
+  </table></div>
+  <div class="card"><h2>💾 גיבוי שרת</h2>
+  <div class="muted">ייצוא כל נתוני השרת (מכשירים, בקשות, אירועים, פקודות, מפקחים, סשנים, הגדרות) לקובץ JSON לשמירה אצלך. מומלץ שבועית ולפני שינוי גדול. הקובץ מכיל נתוני לקוחות — לשמור במקום בטוח.</div>
+  <button class="primary" onclick="exportBackup()">הורד גיבוי שרת</button></div>`;
 }
 function openDevice(code){
   if(selected===code){ selected=null; renderAll(); return; }
   selected=code; showMod('devices');
   const d=devices.find(x=>x.code===code); if(d){ publish(d,base('ping')); publish(d,base('sync_request')); } }
 function renderDevices(){
-  // dedupe: same name -> keep the one with email
-  const byName={};
-  devices.forEach(d=>{const k=((d.email||d.username||'')+'|'+(d.device_id||d.name||d.code||'')).toLowerCase();
-    if(!byName[k]||(d.last||0)>(byName[k].last||0))byName[k]=d;});
-  devices=Object.values(byName);
+  dedupeDevices();
   const list=filtered();
   const d=list.find(x=>x.code===selected);
   const apps=d?(appsByCode[d.code]||[]).slice().sort((a,b)=>a.l.localeCompare(b.l,'he')):[];
@@ -312,11 +387,13 @@ function renderDevices(){
     <div class="muted">בחר לכמה זמן המשתמש יעבוד, צור קוד ושלח לו. הוא נכנס עם Google ומזין את הקוד, והמכשיר יופיע כאן אוטומטית.</div>
     <div class="row" style="margin-top:10px">
       <select id="codeDays">
+        <!-- BEGIN GENERATED SUBSCRIPTION OPTIONS (data/registry.json) -->
         <option value="7">שבוע (7 ימים)</option>
         <option value="30" selected>חודש (30 יום)</option>
         <option value="90">3 חודשים (90 יום)</option>
         <option value="365">שנה (365 יום)</option>
         <option value="0">ללא הגבלה</option>
+        <!-- END GENERATED SUBSCRIPTION OPTIONS -->
       </select>
       <button class="primary" onclick="createUserCode()">צור קוד חיבור</button>
       <input id="newCode" readonly placeholder="הקוד יופיע כאן" style="font-weight:700;font-size:18px;text-align:center">
@@ -332,8 +409,8 @@ function renderDevices(){
   </div>
   <div class="card"><h2>כל המשתמשים והמכשירים (${list.length})</h2>
   <table><tr><th></th><th>משתמש</th><th>טלפון</th><th>מכשיר</th><th>סטטוס</th><th>חיבור</th><th>בקשות</th></tr>
-  ${list.map(x=>`<tr class="clickable" onclick="openDevice('${x.code}')">
-    <td><input type="checkbox" class="bulk" value="${x.code}" onclick="event.stopPropagation()"></td>
+  ${list.map(x=>`<tr class="clickable" data-act="open-device" data-code="${esc(x.code)}">
+    <td><input type="checkbox" class="bulk" value="${esc(x.code)}" onclick="event.stopPropagation()"></td>
     <td><b>${esc(x.name||'—')}</b></td><td>${esc(x.phone||'')}</td><td>${esc(x.device||'')}</td>
     <td>${esc(x.status||'')}</td><td>${lastText(x)}</td>
     <td>${requests.filter(r=>r.code===x.code).length||''}</td></tr>`).join('')}
@@ -356,12 +433,14 @@ function renderDevices(){
     <button onclick="cmd('protection',{on:true})">הדלק הגנה</button>
     <button onclick="cmd('protection',{on:false})">כבה הגנה</button>
     <button class="danger" onclick="cmd('lock')">נעל מכשיר</button>
-    <button class="danger" onclick="removeDevice()">הסר</button>
+    <button class="danger" onclick="cmd('admin_removal')">אישור כיבוי הגנה מהסרה</button>
+    <button class="danger" onclick="removeDevice()">הסר מהרשימה</button>
+    <button class="danger" onclick="deleteCustomer()">🗑 מחיקת לקוח וכל נתוניו מהשרת</button>
     <div class="row" style="max-width:420px"><input id="pin" placeholder="קוד ניהול חדש">
     <button onclick="setPin()">קבע PIN</button></div>
     <h3>אפליקציות (${apps.length})</h3>
     <div class="apps">${apps.map(a=>`<label class="appChk">
-      <input type="checkbox" ${a.a?'checked':''} onchange="setApp('${a.p}',this.checked)">
+      <input type="checkbox" ${a.a?'checked':''} data-act-change="set-app" data-pkg="${esc(a.p)}">
       ${esc(a.l)}${a.b?' <span class="muted">(בסיסי)</span>':''}</label>`).join('')||'<span class="muted">לחץ כפה סנכרון</span>'}</div>
   </div>`:''}`;
 }
@@ -370,9 +449,15 @@ function customOpen(){ const n=parseInt(prompt('כמה לפתוח? (מספר)')|
   const mult=u==='שעות'?60:u==='ימים'?1440:u==='שבועות'?10080:1;
   cmd('temp_all',{minutes:n*mult}); alert('נשלח: פתיחה ל־'+n+' '+u); }
 function cur(){ return devices.find(x=>x.code===selected); }
-function cmd(type,extra){ const d=cur(); if(d){ publish(d,Object.assign(base(type),extra||{}));
+function cmd(type,extra){ const d=cur(); if(!d)return;
+  if(type==='lock'&&!confirm('לנעול את המכשיר עכשיו?'))return;
+  if(type==='admin_removal'&&!confirm('לאשר כיבוי של הגנה מהסרה? אחר כך יהיה אפשר להסיר את שמירה מהמכשיר המוגן.'))return;
+  if(type==='protection'&&extra&&extra.on===false&&!confirm('לכבות את ההגנה? כל האפליקציות ייפתחו.'))return;
+  { publish(d,Object.assign(base(type),extra||{}));
   logAudit(type+' → '+(d.name||d.code)); } }
-function bulkCmd(type,extra){ document.querySelectorAll('.bulk:checked').forEach(cb=>{
+function bulkCmd(type,extra){
+  if(type==='protection'&&extra&&extra.on===false&&!confirm('לכבות הגנה בכל המכשירים המסומנים?'))return;
+  document.querySelectorAll('.bulk:checked').forEach(cb=>{
   const d=devices.find(x=>x.code===cb.value); if(d)publish(d,Object.assign(base(type),extra||{})); });
   logAudit('פעולה מרוכזת '+type); }
 function bulkMsg(){ const body=prompt('תוכן ההודעה למסומנים:'); if(!body)return;
@@ -392,33 +477,84 @@ function checkConn(ev){ const d=cur(); if(!d)return; const start=Date.now();
       if(btn){btn.textContent=old;btn.disabled=false;}
       alert('המכשיר לא ענה ✗');renderAll();}
     else publish(d,base('ping')); },2000); }
-function removeDevice(){ if(!confirm('להסיר את המכשיר?'))return;
-  devices=devices.filter(x=>x.code!==selected); selected=null; save(); logAudit('הסרת מכשיר'); renderAll(); }
+function removeDevice(){ if(!confirm('להסיר את המכשיר מהרשימה המקומית בלבד? הנתונים בשרת לא יימחקו.'))return;
+  devices=devices.filter(x=>x.code!==selected); selected=null; save(); logAudit('הסרת מכשיר מהרשימה'); renderAll(); }
+async function deleteCustomer(){
+  const d=cur(); if(!d)return;
+  if(prompt('מחיקה לצמיתות של הלקוח וכל נתוניו מהשרת (מכשיר, בקשות, אירועים, פקודות, סשן).\nלהמשך הקלד: מחק')!=='מחק')return;
+  const db=firebase.firestore(); let deleted=0;
+  try{
+    for(const col of ['requests','events','commands']){
+      const snap=await db.collection(col).where('device_code','==',d.code).get();
+      const batch=db.batch(); snap.forEach(doc=>batch.delete(doc.ref));
+      await batch.commit(); deleted+=snap.size;
+    }
+    await db.collection('devices').doc(d.code).delete(); deleted++;
+    if(d.username){ try{ await db.collection('sessions').doc(d.username).delete(); deleted++; }catch(e){} }
+    devices=devices.filter(x=>x.code!==d.code); selected=null; save();
+    logAudit('מחיקת לקוח מהשרת: '+(d.name||d.code)+' ('+deleted+' מסמכים)');
+    alert('הלקוח ונתוניו נמחקו מהשרת ✓ ('+deleted+' מסמכים)');
+  }catch(e){ alert('המחיקה נכשלה: '+e.message); }
+  renderAll();
+}
+async function exportBackup(){
+  const db=firebase.firestore(); const out={exported_at:new Date().toISOString(),collections:{}};
+  try{
+    for(const col of ['devices','requests','events','commands','supervisors','sessions','config']){
+      const snap=await db.collection(col).get();
+      out.collections[col]=snap.docs.map(doc=>Object.assign({_id:doc.id},doc.data()));
+    }
+  }catch(e){ alert('הגיבוי נכשל: '+e.message); return; }
+  const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='shmira-backup-'+new Date().toISOString().slice(0,10)+'.json'; a.click();
+  URL.revokeObjectURL(a.href);
+  logAudit('גיבוי שרת יוצא לקובץ JSON');
+}
 
-const CATALOG=[['וואטסאפ','com.whatsapp',1],['הגדרות','com.android.settings',1],['טלפון','com.google.android.dialer',1],
-['הודעות','com.google.android.apps.messaging',1],['מצלמה','com.sec.android.app.camera',1],['גלריה','com.sec.android.gallery3d',1],
-['בנק לאומי','com.leumi.leumiwallet',1],['בנק הפועלים','com.ideomobile.hapoalim',1],['דיסקונט','com.ideomobile.discount',1],
-['מזרחי־טפחות','com.MizrahiTefahot.nh',1],['כללית','clalit.android',1],['מכבי','com.ideomobile.maccabi',1],
-['מאוחדת','org.meuhedet.android',1],['לאומית','leumit.mobile',1],['Waze','com.waze',1],['מפות','com.google.android.apps.maps',1],
-['Moovit','com.tranzmate',1],['פנגו','com.unicell.pangoandroid',1],['MyGov','com.govil.mygov',1],['פיקוד העורף','com.alert.meserhadash',1],
-['Gmail','com.google.android.gm',0],['Zoom','us.zoom.videomeetings',0],['Google Meet','com.google.android.apps.tachyon',0],
-['ספריא','org.sefaria.sefaria',0],['Drive','com.google.android.apps.docs',0],['יומן','com.google.android.calendar',1],
-['שעון','com.sec.android.app.clockpackage',1],['מחשבון','com.sec.android.app.popupcalculator',1],
-['Gett','com.gettaxi.android',1],['רב־קו','com.mosko.ravkav',1],['Outlook','com.microsoft.office.outlook',1],['Teams','com.microsoft.teams',1],['רכבת ישראל','com.moblin.israeltrain',1],['אגד','com.egged.app',1],['דן','com.dan.app',1],['Yango','com.yango.app',1],['אל על','com.elal.app',1],['ישראייר','com.israir.app',1],['בינלאומי','com.fibi.mobile',1],['בנק ירושלים','com.bankjerusalem.mobile',1],['Bit','com.bnhp.payments.paymentsapp',1],['PayBox','com.payboxapp',1],['מקס','il.co.max.mobile',1],['ישראכרט','com.isracard.mobile',1],['מד״א','org.mdais.app',1],['ביטוח לאומי','com.btl.app',1],['דואר ישראל','com.israelpost.app',1],['חברת החשמל','com.iec.mobile',1],['הידברות','com.hidabroot.app',1],['ערוץ 7','com.arutz7.app',1],['כיכר השבת','com.kikar.app',1],['בחדרי חרדים','com.bhol.app',1],['דף יומי','com.dafyomi.app',1],['תהילים','com.tehillim.app',1],['סידור','com.siddur.app',1],['זמני היום','com.zmanim.app',1],['לוח עברי','com.luach.app',1],['חב״ד','com.chabad.app',1],['Docs','com.google.android.apps.docs.editors.docs',1],['Sheets','com.google.android.apps.docs.editors.sheets',1],['Keep','com.google.android.keep',1],['שופרסל','com.shufersal.app',1],['רמי לוי','com.ramilevy.app',1],['וולט','com.wolt.app',1],['תן ביס','com.tenbis.app',1]];
-let studio=JSON.parse(localStorage.getItem('shmira_studio')||'null')||{
- primary:'#1d4ed8',success:'#10b981',bg:'#f8fafc',card:'#ffffff',ink:'#0f172a',
- app_name:'שמירה',status_text:'המכשיר מוגן ופעיל',plan_name:'מורחב',
- font_scale:1,radius:16,basic_whatsapp:true,basic_settings:true,show_store:true,show_requests:true,
- pages:[],basic_apps:CATALOG.filter(a=>a[2]).map(a=>a[1])};
+// BEGIN GENERATED CATALOG — do not edit by hand; run: python3 tools/gen-registry.py
+const CATALOG=[["וואטסאפ", "com.whatsapp", 1, "תקשורת"], ["Gmail", "com.google.android.gm", 1, "תקשורת"], ["Zoom", "us.zoom.videomeetings", 1, "תקשורת"], ["Google Meet", "com.google.android.apps.tachyon", 1, "תקשורת"], ["Waze", "com.waze", 1, "ניווט ותחבורה"], ["מפות Google", "com.google.android.apps.maps", 1, "ניווט ותחבורה"], ["Moovit", "com.tranzmate", 1, "ניווט ותחבורה"], ["פנגו", "com.unicell.pangoandroid", 1, "ניווט ותחבורה"], ["Cello", "air.com.cellogroup.Cellopark", 1, "ניווט ותחבורה"], ["רב־פס", "co.hopon.client", 1, "ניווט ותחבורה"], ["רב־קו", "com.pcentra.ravkavonlinemobile", 1, "ניווט ותחבורה"], ["Gett", "com.gettaxi.android", 1, "ניווט ותחבורה"], ["בנק לאומי", "com.leumi.leumiwallet", 1, "בנקים"], ["בנק הפועלים", "com.ideomobile.hapoalim", 1, "בנקים"], ["בנק דיסקונט", "com.ideomobile.discount", 1, "בנקים"], ["מזרחי טפחות", "com.MizrahiTefahot.nh", 1, "בנקים"], ["כללית", "clalit.android", 1, "בריאות"], ["מכבי", "com.ideomobile.maccabi", 1, "בריאות"], ["מאוחדת", "org.meuhedet.android", 1, "בריאות"], ["לאומית", "leumit.mobile", 1, "בריאות"], ["MyGov", "com.govil.mygov", 1, "ממשלה ושירותים"], ["פיקוד העורף", "com.alert.meserhadash", 1, "ממשלה ושירותים"], ["Sefaria", "org.sefaria.sefaria", 1, "תורה ויהדות"], ["תרגום Google", "com.google.android.apps.translate", 1, "כלים"], ["Google Drive", "com.google.android.apps.docs", 0, "כלים"], ["יומן Google", "com.google.android.calendar", 1, "כלים"], ["שעון", "com.google.android.deskclock", 1, "כלים"], ["מחשבון", "com.google.android.calculator", 1, "כלים"], ["תמונות Google", "com.google.android.apps.photos", 1, "כלים"], ["Outlook", "com.microsoft.office.outlook", 1, "תקשורת"], ["Teams", "com.microsoft.teams", 1, "תקשורת"], ["רכבת ישראל", "com.moblin.israeltrain", 1, "ניווט ותחבורה"], ["אגד", "com.egged.egg", 1, "ניווט ותחבורה"], ["Yango", "com.yandex.yango", 1, "ניווט ותחבורה"], ["אל על", "il.co.elal.mobile", 1, "ניווט ותחבורה"], ["ישראייר", "co.pushapp.israir", 1, "ניווט ותחבורה"], ["בנק הבינלאומי", "com.fibi.nativeapp", 1, "בנקים"], ["בנק ירושלים", "com.bankjerusalem", 1, "בנקים"], ["Bit", "com.bnhp.payments.paymentsapp", 1, "בנקים"], ["PayBox", "com.payboxapp", 1, "בנקים"], ["מקס", "com.ideomobile.leumicard", 1, "בנקים"], ["ישראכרט", "com.isracard.hatavot", 1, "בנקים"], ["מד״א", "il.org.mda.mymada", 1, "בריאות"], ["דואר ישראל", "com.israelpost.israelpost", 1, "ממשלה ושירותים"], ["חברת החשמל", "com.ewavemobile.electriccompany", 1, "ממשלה ושירותים"], ["בזק", "il.co.bezeq.my", 1, "ממשלה ושירותים"], ["הידברות", "net.linnovate.hidabroot", 1, "תורה ויהדות"], ["ערוץ 7", "inn.co.il", 1, "תורה ויהדות"], ["כיכר השבת", "kikar.hashabat", 1, "תורה ויהדות"], ["בחדרי חרדים", "co.bhol.app", 1, "תורה ויהדות"], ["דף יומי", "com.mogy.dafyomi", 1, "תורה ויהדות"], ["תהילים", "com.tehilim.book", 1, "תורה ויהדות"], ["סידור", "com.rustybrick.siddur", 1, "תורה ויהדות"], ["זמני היום", "com.gindin.zmanim.android", 1, "תורה ויהדות"], ["לוח עברי", "com.iend.hebrewcalendar", 1, "תורה ויהדות"], ["חב״ד", "org.chabad.mobile.he", 1, "תורה ויהדות"], ["Docs", "com.google.android.apps.docs.editors.docs", 1, "כלים"], ["Sheets", "com.google.android.apps.docs.editors.sheets", 1, "כלים"], ["Keep", "com.google.android.keep", 1, "כלים"], ["Adobe PDF", "com.adobe.reader", 1, "כלים"], ["Word", "com.microsoft.office.word", 1, "כלים"], ["Excel", "com.microsoft.office.excel", 1, "כלים"], ["מזג אוויר", "com.accuweather.android", 1, "כלים"], ["סורק", "com.gamma.scan", 1, "כלים"], ["שופרסל", "com.Shufersal", 1, "קניות"], ["רמי לוי", "com.superup.ramilevy", 1, "קניות"], ["וולט", "com.wolt.android", 1, "קניות"], ["תן ביס", "com.tenbis.tbapp", 1, "קניות"], ["מרכנתיל", "com.mercantile.bank", 1, "בנקים"], ["בנק יהב", "com.bankyahav.app", 1, "בנקים"], ["פאגי", "com.pagi.bank", 1, "בנקים"], ["כאל", "com.cal.il", 1, "בנקים"], ["קול הלשון", "com.kolhalashon", 1, "תורה ויהדות"], ["בינינו", "com.beinenu", 1, "תורה ויהדות"], ["תפילון", "com.tfilon", 1, "תורה ויהדות"], ["Authenticator", "com.google.android.apps.authenticator2", 1, "כלים"], ["אנשי קשר", "com.google.android.contacts", 1, "כלים"], ["קבצים", "com.google.android.apps.nbu.files", 1, "כלים"], ["מקליט קול", "com.google.android.apps.recorder", 1, "כלים"], ["Samsung Health", "com.sec.android.app.shealth", 1, "בריאות"], ["Google Fit", "com.google.android.apps.fitness", 1, "בריאות"], ["myVisit", "com.qnomy.myvisit.app", 1, "בריאות"], ["הראל ביטוח נסיעות", "com.harel360rn", 1, "ביטוח ופנסיה"], ["מנורה ON", "com.menora_myway", 1, "ביטוח ופנסיה"], ["Pepper", "com.pepper.ldb", 1, "בנקים"], ["בנק מסד", "com.masad.nativeapp", 1, "בנקים"], ["דואר פיננסים", "rates.bankhadoar.co.il", 1, "בנקים"], ["PayPal", "com.paypal.android.p2pmobile", 1, "בנקים"], ["איפה בוס", "com.efobus.efobus30", 1, "ניווט ותחבורה"], ["אוטובוס קרוב", "com.mosko.bus", 1, "ניווט ותחבורה"], ["My HOT", "il.net.hot.serviceapp", 1, "בית ותקשורת"], ["MyPartner", "il.co.orange.app.myorange", 1, "בית ותקשורת"], ["ויקטורי Online", "com.release.victory", 1, "קניות"], ["אושר סמארט", "com.supersmart.android", 1, "קניות"], ["KSP", "com.kspApp.app", 1, "קניות"], ["זאפ", "com.cellerium.client.zap", 1, "קניות"], ["פרייסז", "il.co.PriceZ.android", 1, "קניות"], ["CHP", "com.chp.mobile", 1, "קניות"], ["WhatsApp Business", "com.whatsapp.w4b", 1, "תקשורת"], ["Tiny Scanner", "com.appxy.tinyscanner", 1, "כלים"], ["Microsoft Authenticator", "com.azure.authenticator", 1, "כלים"], ["Samsung Notes", "com.samsung.android.app.notes", 1, "כלים"], ["OneNote", "com.microsoft.office.onenote", 1, "כלים"], ["מציאת המכשיר שלי", "com.google.android.apps.adm", 1, "כלים"], ["Bitwarden", "com.x8bit.bitwarden", 1, "כלים"], ["VLC", "org.videolan.vlc", 1, "כלים"], ["SmartThings", "com.samsung.android.oneconnect", 1, "כלים"], ["Google Home", "com.google.android.apps.chromecast.app", 1, "כלים"], ["Google Lens", "com.google.ar.lens", 1, "כלים"], ["HebCal", "com.zozo.hebcal", 1, "תורה ויהדות"], ["LinkedIn", "com.linkedin.android", 1, "עבודה ועסקים"], ["AllJobs", "com.alljobs.jobssearch", 1, "עבודה ועסקים"], ["מורנינג חשבונית ירוקה", "com.morning.mobileapp", 1, "עבודה ועסקים"], ["Trello", "com.trello", 1, "עבודה ועסקים"], ["Notion", "notion.id", 1, "עבודה ועסקים"], ["Canva", "com.canva.editor", 1, "עבודה ועסקים"], ["Monday", "com.monday.monday", 1, "עבודה ועסקים"], ["Wix", "com.wix.android", 1, "עבודה ועסקים"], ["Google Classroom", "com.google.android.apps.classroom", 1, "לימודים"], ["Moodle", "com.moodle.moodlemobile", 1, "לימודים"], ["Duolingo", "com.duolingo", 1, "לימודים"], ["Quizlet", "com.quizlet.quizletandroid", 1, "לימודים"], ["Photomath", "com.microblink.photomath", 1, "לימודים"], ["Khan Academy", "org.khanacademy.android", 1, "לימודים"], ["Coursera", "org.coursera.android", 1, "לימודים"], ["Udemy", "com.udemy.android", 1, "לימודים"], ["משוב", "com.mashov.main", 1, "לימודים"], ["יד2", "com.goldtouch.ct.yad2", 1, "נדל״ן ודיור"], ["easy איזי", "easy.co.il.easy3", 1, "בעלי מקצוע"], ["Booking.com", "com.booking", 1, "תיירות"], ["Airbnb", "com.airbnb.android", 1, "תיירות"], ["Tripadvisor", "com.tripadvisor.tripadvisor", 1, "תיירות"], ["Skyscanner", "net.skyscanner.android.main", 1, "תיירות"], ["כללית active+", "co.il.move_club.app1", 1, "בריאות"], ["מכבי upapp", "co.il.move_club.maccabiMove", 1, "בריאות"], ["yes+", "il.co.yes.yesgo", 0, "בית ותקשורת"], ["929 תנ״ך ביחד", "il.ac.cet.ntn", 1, "תורה ויהדות"], ["TorahAnytime", "com.torahanytime.betaapp", 1, "תורה ויהדות"], ["ClassDojo", "com.classdojo.android", 1, "לימודים"], ["Google Family Link", "com.google.android.apps.kids.familylink", 1, "כלים"], ["Baby Connect", "com.seacloud.bc", 1, "בריאות"], ["Life360", "com.life360.android.safetymapd", 1, "כלים"], ["HappyCow", "com.hcceg.veg.compassionfree", 1, "תיירות"]];
+const SYSTEM_BASIC=["com.android.settings", "com.samsung.android.settings", "com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer", "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging", "com.google.android.GoogleCamera", "com.android.camera", "com.android.camera2", "com.sec.android.app.camera", "com.sec.android.gallery3d", "com.samsung.android.gallery", "com.sec.android.app.clockpackage", "com.android.calculator2", "com.sec.android.app.popupcalculator", "com.samsung.android.calendar", "com.android.contacts", "com.samsung.android.app.contacts", "com.samsung.android.contacts", "com.android.documentsui", "com.sec.android.app.myfiles"];
+const EXTRA_BASIC=["com.google.android.documentsui", "com.google.android.apps.meetings", "com.samsung.android.email.provider", "com.google.android.apps.docs.editors.slides", "com.sec.android.app.voicenote", "com.samsung.android.voicenote", "com.google.android.apps.wellbeing", "com.samsung.android.forest", "com.google.android.apps.safetyhub", "com.samsung.android.sm", "com.samsung.android.lool", "com.google.android.apps.restore", "com.samsung.android.smartswitch", "com.google.android.apps.nbu.paisa.user", "com.samsung.android.spay", "com.google.android.apps.walletnfcrel", "com.onezero.app", "com.pepper.app", "com.cal.mobile", "com.amex.mobile", "com.bit.app", "com.paybox.app", "com.leumi.pay", "com.hapoalim.pay", "com.poalim.mobile", "com.unionbank.mobile", "com.mercantile.mobile", "com.clalit.myhealth", "com.maccabi.health", "com.meuhedet.app", "com.leumit.app", "il.gov.health", "com.mda.app", "il.gov.mygov", "com.govil.govid", "il.gov.population", "com.btl.app", "il.gov.tax", "com.mekorot.app", "il.co.post", "com.hot.app", "com.yes.app", "com.partner.app", "com.cellcom.app", "com.pelephone.app", "com.google.android.apps.mapslite", "com.here.app.maps", "com.sygic.aura", "com.rail.app", "il.co.rail", "com.dan.app", "com.metropoline.app", "com.kavim.app", "com.superbus.app", "com.afikim.app", "com.nateev.app", "com.uber.app", "com.lyft.app", "com.bolt.app", "com.arkia.app", "com.victory.app", "com.yochananof.app", "com.cibus.app", "org.chabad.mitzvot", "il.co.siddur", "org.torah.app", "il.co.zmanim", "com.shabbat.app", "com.kosher.app", "il.co.hidabroot", "il.co.inn", "il.co.kikar", "il.co.bhol", "com.mishnah.app", "com.gemara.app", "org.dafyomi.app", "com.tanach.app", "org.tanach.app", "com.chumash.app", "il.co.luach", "com.hebrewcalendar.app", "com.google.android.apps.weather", "com.samsung.android.weather", "com.weather.Weather", "com.google.android.apps.bard", "com.google.zxing.client.android"];
+// Every package open by default on the device (catalog+system+extra).
+// Publishing from the panel sends this full set, so it can never
+// silently close an app that was open in the app.
+const BASIC_OPEN=[...CATALOG.filter(a=>a[2]).map(a=>a[1]),...SYSTEM_BASIC,...EXTRA_BASIC];
+const CATEGORY_ORDER=["תקשורת", "ניווט ותחבורה", "בנקים", "ביטוח ופנסיה", "בריאות", "ממשלה ושירותים", "בית ותקשורת", "תורה ויהדות", "כלים", "קניות", "עבודה ועסקים", "לימודים", "נדל״ן ודיור", "בעלי מקצוע", "תיירות", "נוסף ידנית", "אושר לכולם"];
+const CATEGORY_RULES=[["תורה ויהדות", ["torah", "siddur", "tehilim", " tehillim", "daf", "gemara", "mishna", "zmanim", "chabad", "hidabroot", "sefaria", "kolhalashon", "beinenu", "tfilon", "תורה", "סידור", "תהילים", "גמרא", "משנה", "זמני", "חב״ד", "חבד", "הידברות", "שליש גן עדן", "גן עדן"]], ["בנקים", ["bank", "leumi", "hapoalim", "discount", "mizrahi", "mercantile", "yahav", "pagi", "fibi", "בנק", "אשראי", "תשלום"]], ["בריאות", ["clalit", "maccabi", "meuhedet", "leumit", "health", "כללית", "מכבי", "מאוחדת", "לאומית", "בריאות", "מד״א"]], ["ניווט ותחבורה", ["waze", "moovit", "egged", "rail", "train", "gett", "pango", "cello", "ravkav", "rav-pass", "תחבורה", "רכבת", "אגד", "מונית", "חניה", "ניווט"]], ["ממשלה ושירותים", ["gov", "mygov", "post", "ממשלה", "דואר", "עירייה"]], ["תקשורת", ["whatsapp", "gmail", "mail", "zoom", "meet", "teams", "הודעות", "דואר אלקטרוני", "שיחות"]], ["קניות", ["shop", "store", "market", "wolt", "קניות", "סופר", "משלוח"]]];
+const DEFAULT_SITES=["jdn.co.il", "kore.co.il", "kikar.co.il", "bhol.co.il", "hm-news.co.il", "ch10.co.il", "emess.co.il", "prog.co.il", "safeportal.co.il", "hamichlol.org.il", "sefaria.org.il", "din.org.il", "yeshiva.org.il", "kolhalashon.com", "hidabroot.org", "beinenu.com", "chabadpedia.co.il", "feldheim.co.il", "oz-vehadar.net", "hbooks.co.il", "sefer.org.il", "hasofer.co.il", "mishkan-hatchelet.co.il", "yefe.co.il", "keter-books.co.il", "gov.il", "kolzchut.org.il", "btl.gov.il", "taxes.gov.il", "israelpost.co.il", "clalit.co.il", "maccabi4u.co.il", "meuhedet.co.il", "leumit.co.il", "leumi.co.il", "bankhapoalim.co.il", "discountbank.co.il", "mizrahi-tefahot.co.il", "mercantile.co.il", "fibi.co.il", "bank-yahav.co.il", "pagi.co.il", "rail.co.il", "egged.co.il", "dan.co.il", "kavim-t.com", "moovitapp.com", "maps.google.com", "duckduckgo.com"];
+const INFRA_SITES=["fonts.googleapis.com", "fonts.gstatic.com", "cdnjs.cloudflare.com", "ajax.googleapis.com", "code.jquery.com", "challenges.cloudflare.com", "www.google.com", "www.gstatic.com"];
+const SITE_CATEGORIES=[["📰 חדשות וקהילה חרדית", "jdn.co.il|חדשות JDN", "kore.co.il|כל רגע", "kikar.co.il|כיכר השבת", "bhol.co.il|בחדרי חרדים", "hm-news.co.il|המחדש", "ch10.co.il|חרדים10", "emess.co.il|אמס / קול חי", "prog.co.il|פרוג", "safeportal.co.il|פורטל בטוח"], ["📖 תורה ויהדות", "hamichlol.org.il|המכלול", "sefaria.org.il|ספריא", "din.org.il|דין — שאל את הרב", "yeshiva.org.il|ישיבה", "kolhalashon.com|קול הלשון", "hidabroot.org|הידברות", "beinenu.com|בינינו", "chabadpedia.co.il|חב״דפדיה"], ["📚 ספרי קודש ותשמישי קדושה", "feldheim.co.il|פלדהיים", "oz-vehadar.net|עוז והדר", "hbooks.co.il|אוצר החכמה", "sefer.org.il|מאגרי ספרים", "hasofer.co.il|הסופר", "mishkan-hatchelet.co.il|משכן התכלת", "yefe.co.il|יפה נוף", "keter-books.co.il|ספרי כתר"], ["🏛 ממשלה ובריאות", "gov.il|ממשל זמין", "kolzchut.org.il|כל-זכות", "btl.gov.il|ביטוח לאומי", "taxes.gov.il|רשות המסים", "israelpost.co.il|דואר ישראל", "clalit.co.il|כללית", "maccabi4u.co.il|מכבי", "meuhedet.co.il|מאוחדת", "leumit.co.il|לאומית"], ["🏦 בנקים ופיננסים", "leumi.co.il|לאומי", "bankhapoalim.co.il|הפועלים", "discountbank.co.il|דיסקונט", "mizrahi-tefahot.co.il|מזרחי טפחות", "mercantile.co.il|מרכנתיל", "fibi.co.il|הבינלאומי", "bank-yahav.co.il|יהב", "pagi.co.il|פאגי"], ["🚌 תחבורה וניווט", "rail.co.il|רכבת ישראל", "egged.co.il|אגד", "dan.co.il|דן", "kavim-t.com|קווים", "moovitapp.com|מוביט", "maps.google.com|מפות גוגל"]];
+// END GENERATED CATALOG
+let studio=JSON.parse(localStorage.getItem('shmira_studio')||'null')||Object.assign(
+ {},DESIGN_DEFAULTS,{font_scale:1,radius:16,basic_whatsapp:true,basic_settings:true,
+ show_store:true,show_requests:true,pages:[],basic_registry:1,basic_apps:[...BASIC_OPEN]});
 function saveStudio(){ localStorage.setItem('shmira_studio',JSON.stringify(studio)); }
-// New catalog apps are open by default: merge defaults into saved selection
-CATALOG.filter(a=>a[2]).forEach(a=>{ if(!studio.basic_apps.includes(a[1])) studio.basic_apps.push(a[1]); });
+// Sync saved selection with the generated catalog: drop stale/wrong package
+// names from older panel versions, add defaults only for apps the panel has
+// never seen (catalog_seen) so unchecking an app or choosing a strict
+// profile is not undone on reload.
+(function(){
+  // Known = every package the registry knows (catalog incl. closed,
+  // system, extra-basic). Defaults are added only for packages this
+  // panel has never seen, so an explicit uncheck / strict profile is
+  // not undone — but extra-basic apps that were open on the device and
+  // unknown to an old panel are added, never silently closed.
+  const known=new Set([...CATALOG.map(a=>a[1]),...SYSTEM_BASIC,...EXTRA_BASIC]);
+  if(!Array.isArray(studio.basic_apps)) studio.basic_apps=[];
+  if(!Array.isArray(studio.catalog_seen)) studio.catalog_seen=[];
+  studio.basic_apps=studio.basic_apps.filter(p=>known.has(p));
+  BASIC_OPEN.forEach(pkg=>{ if(!studio.catalog_seen.includes(pkg)
+    &&!studio.basic_apps.includes(pkg)) studio.basic_apps.push(pkg); });
+  studio.catalog_seen=[...known];
+  studio.basic_registry=1;
+})();
 saveStudio();
 function renderStore(){
   $('mod-store').innerHTML=`<div class="card"><h2>🏪 חנות כשרה וכללי סינון</h2>
-  <div class="muted" style="margin-bottom:10px">אפליקציות מסומנות פתוחות מלכתחילה בכל המכשירים. הפרסום חל על קיימים ועתידיים.</div>
-  <div class="apps">${CATALOG.map(a=>`<label class="appChk">
-    <input type="checkbox" class="basicApp" value="${a[1]}" ${studio.basic_apps.includes(a[1])?'checked':''}
+  <div class="muted" style="margin-bottom:10px">${CATALOG.length} אפליקציות בקטלוג, זהות לאפליקציה. סך הכול ${BASIC_OPEN.length} חבילות פתוחות לכתחילה (קטלוג + מערכת + נוספות), ופרסום מהפאנל שולח את כולן — לא נסגר שום דבר בשקט. הפרסום חל על קיימים ועתידיים.</div>
+  <input class="storeSearch" type="search" placeholder="🔍 חיפוש בחנות…" oninput="filterStore(this.value)"><div class="apps" id="storeApps">${CATALOG.map(a=>`<label class="appChk" data-name="${a[0].toLowerCase()} ${a[1].toLowerCase()} ${(a[3]||'').toLowerCase()}">
+    <input type="checkbox" class="basicApp" value="${esc(a[1])}" ${studio.basic_apps.includes(a[1])?'checked':''}
       onchange="toggleBasic('${a[1]}',this.checked)"> ${a[0]}</label>`).join('')}</div>
   <div style="margin-top:14px"><button class="primary" onclick="publishGlobal()">🌍 פרסם לכל המכשירים</button></div>
   <div class="card"><h2>➕ הוסף אפליקציה לחנות (בלי עדכון תוכנה)</h2>
@@ -435,19 +571,34 @@ function renderStore(){
     <div class="muted">בחירת מסלול מסמנת את האפליקציות המתאימות; פרסום מחיל על כולם.</div>
   </div>`;
 }
+function filterStore(q){q=(q||'').trim().toLowerCase();document.querySelectorAll('#storeApps .appChk').forEach(el=>{el.style.display=!q||el.dataset.name.includes(q)?'':'none';});}
 function toggleBasic(pkg,on){ studio.basic_apps=on?[...new Set([...studio.basic_apps,pkg])]
   :studio.basic_apps.filter(p=>p!==pkg); saveStudio(); }
 function profile(name){
-  const sets={basic:['com.whatsapp','com.waze','com.google.android.dialer','com.android.settings'],
-   strict:['com.google.android.dialer','com.android.settings'],
-   expanded:CATALOG.filter(a=>a[2]).map(a=>a[1])};
-  studio.basic_apps=sets[name]; studio.plan_name=name==='basic'?'בסיסי':name==='strict'?'מחמיר':'מורחב';
+  const prof=PROFILES[name]; if(!prof) return;
+  studio.basic_apps=prof.packages==='ALL_BASIC_OPEN'?[...BASIC_OPEN]:[...prof.packages];
+  studio.plan_name=prof.label; studio.basic_registry=1;
   saveStudio(); renderAll();
 }
-function publishGlobal(){
-  const msg=Object.assign(base('config_global'),{config:studio});
-  client.publish('shmira1/global-config',JSON.stringify(msg),{retain:true});
-  logAudit('פרסום הגדרות גלובלי'); alert('פורסם לכל המכשירים ✓');
+async function publishGlobal(){
+  // Merge with remote config first so publishing from the panel never
+  // wipes whitelist/catalog entries added from the guardian app.
+  try{ const ref=firebase.firestore().collection('config').doc('global');
+    try{ const cur=await ref.get();
+      if(cur.exists){ const remote=JSON.parse(cur.data().config_json||'{}');
+        ['whitelist_apps','blacklist_apps','allowed_sites','catalog_extra','list_labels']
+          .forEach(k=>{ if(remote[k]&&!studio[k]) studio[k]=remote[k]; });
+        if(remote.catalog_extra&&studio.catalog_extra){
+          const have=new Set(studio.catalog_extra.map(x=>x.pkg));
+          remote.catalog_extra.forEach(x=>{ if(!have.has(x.pkg)) studio.catalog_extra.push(x); });
+        }
+        if(remote.whitelist_apps&&studio.whitelist_apps)
+          studio.whitelist_apps=[...new Set([...remote.whitelist_apps,...studio.whitelist_apps])];
+      }
+    }catch(e){ console.warn('config merge',e); }
+    await ref.set({config_json:JSON.stringify(studio),ts:Date.now()});
+    logAudit('פרסום הגדרות גלובלי'); alert('פורסם לכל המכשירים ✓');
+  }catch(e){ alert('הפרסום נכשל ✗'); }
 }
 function listArr(key){ if(!Array.isArray(studio[key])) studio[key]=[]; return studio[key]; }
 function addCatalog(){
@@ -459,17 +610,29 @@ function addCatalog(){
 }
 function renderSupervisors(){
   $('mod-supervisors').innerHTML=`<div class="card"><h2>🛡 מפקחים</h2>
-  <div class="muted">מפקח ראשי: ${MAIN_EMAIL}. מפקחים תחתיי מצטרפים בקוד מהמסך משתמשים ומכשירים.
-  רשימת מפקחים פעילים וביטול הרשאה יופיעו כאן כשהמפקחים יירשמו ב־Firestore.</div>
-  <table><tr><th>מייל</th><th>תפקיד</th><th>סטטוס</th></tr>
-  <tr><td>${MAIN_EMAIL}</td><td>מפקח ראשי</td><td class="ok">פעיל</td></tr></table></div>`;
+  <div class="muted">מפקח ראשי: ${MAIN_EMAIL}. מפקח תחתיי שפודה קוד מקבל אוטומטית
+  מסמך שיתוף עם המכשירים. ביטול מוחק את המסמך והגישה נחסמת.</div>
+  <table><tr><th>מייל</th><th>תפקיד</th><th>מכשירים</th><th>סטטוס</th><th></th></tr>
+  <tr><td>${MAIN_EMAIL}</td><td>מפקח ראשי</td><td>${devices.length}</td>
+  <td class="ok">פעיל</td><td></td></tr>
+  ${supervisors.map(x=>`<tr><td>${esc(x.email)}</td><td>מפקח תחתיי</td>
+    <td>${Array.isArray(x.devices)?x.devices.length:0}</td>
+    <td class="ok">${esc(x.status||'active')}</td>
+    <td><button class="danger" data-act="revoke-sup" data-email="${esc(x.email)}">בטל הרשאה</button></td></tr>`).join('')}
+  </table>${supervisors.length?'':'<div class="muted">אין עדיין מפקחים תחתיי פעילים.</div>'}</div>`;
+}
+async function revokeSupervisor(email){
+  if(!confirm('לבטל את הרשאת המפקח '+email+'?'))return;
+  try{ await firebase.firestore().collection('supervisors').doc(email).delete();
+    logAudit('ביטול מפקח תחתיי '+email); alert('ההרשאה בוטלה ✓');
+  }catch(e){ alert('הביטול נכשל ✗'); }
 }
 function renderLists(){
   const white=listArr('whitelist_apps'), black=listArr('blacklist_apps');
   const labels=studio.list_labels||{};
   const row=(pkg,key)=>`<div class="card" style="margin:8px 0;display:flex;justify-content:space-between;align-items:center">
     <div><b>${esc(labels[pkg]||pkg)}</b><div class="muted">${esc(pkg)}</div></div>
-    <button class="danger" onclick="removeFromList('${key}','${esc(pkg)}')">הסר</button></div>`;
+    <button class="danger" data-act="remove-list" data-key="${esc(key)}" data-pkg="${esc(pkg)}">הסר</button></div>`;
   $('mod-lists').innerHTML=`
   <div class="card"><h2>⚪ רשימה לבנה — פתוח לכולם (${white.length})</h2>
     <div class="muted">אפליקציות כאן פתוחות אוטומטית בכל המכשירים, קיימים ועתידיים, בלי בקשת אישור.</div>
@@ -485,8 +648,29 @@ function renderLists(){
       <input id="blackPkg" placeholder="שם חבילה, למשל com.instagram.android" style="flex:2">
       <input id="blackLabel" placeholder="שם תצוגה" style="flex:1">
       <button class="danger" onclick="addToList('blacklist_apps','blackPkg','blackLabel')">הוסף</button></div></div>
+  <div class="card"><h2>🌐 אתרי דפדפן כשר (${DEFAULT_SITES.length} ברירת מחדל)</h2>
+  <div class="muted">אותה רשימה כמו באפליקציה ובקובץ השרת config.json (מקור אחד: data/registry.json). אתרים שאושרו לכולם מתווספים באפליקציית המפקח.</div>
+  ${SITE_CATEGORIES.map(row=>`<div style="margin-top:8px"><b>${esc(row[0])}</b><div class="muted">${row.slice(1).map(s=>esc(s.split('|')[1])).join(' • ')}</div></div>`).join('')}
+  <div class="muted" style="margin-top:8px">תשתית (נטען בתוך דפים בלבד): ${INFRA_SITES.map(esc).join(', ')}</div></div>
   <div class="card"><button class="primary" style="width:100%;padding:14px" onclick="publishGlobal()">
     🌍 פרסם רשימות לכל המכשירים</button></div>`;
+}
+function categoryForApp(pkg,label){
+  const known=CATALOG.find(a=>a[1]===pkg);
+  if(known) return known[3];
+  const t=(pkg+' '+(label||'')).toLowerCase();
+  for(const [category,keywords] of CATEGORY_RULES)
+    if(keywords.some(k=>t.includes(k))) return category;
+  return 'אושר לכולם';
+}
+function upsertCatalogExtra(pkg,label){
+  if(!Array.isArray(studio.catalog_extra))studio.catalog_extra=[];
+  studio.catalog_extra=studio.catalog_extra.filter(x=>x.pkg!==pkg);
+  const name=(label||pkg).replace(/^התקנה מהחנות:\s*/,'');
+  studio.catalog_extra.push({name,pkg,category:categoryForApp(pkg,name),
+    desc:'אושר לכולם • להתקנה מ-Google Play',icon:'📱',
+    play_url:'https://play.google.com/store/apps/details?id='+pkg,
+    source:'approved_all'});
 }
 function addToList(key,pkgId,labelId){
   const pkg=$(pkgId).value.trim(), label=$(labelId).value.trim();
@@ -495,31 +679,79 @@ function addToList(key,pkgId,labelId){
   const other=key==='whitelist_apps'?'blacklist_apps':'whitelist_apps';
   studio[other]=listArr(other).filter(p=>p!==pkg);
   if(label){ studio.list_labels=studio.list_labels||{}; studio.list_labels[pkg]=label; }
-  saveStudio(); logAudit('הוספה ל'+key+': '+pkg); renderAll();
+  if(key==='whitelist_apps') upsertCatalogExtra(pkg,label||pkg);
+  saveStudio(); logAudit('הוספה ל'+key+': '+pkg); publishGlobal(); renderAll();
 }
 function removeFromList(key,pkg){
   studio[key]=listArr(key).filter(p=>p!==pkg);
-  saveStudio(); logAudit('הסרה מ'+key+': '+pkg); renderAll();
+  if(key==='whitelist_apps'&&Array.isArray(studio.catalog_extra))
+    studio.catalog_extra=studio.catalog_extra.filter(
+      x=>!(x.pkg===pkg&&x.source==='approved_all'));
+  saveStudio(); logAudit('הסרה מ'+key+': '+pkg); publishGlobal(); renderAll();
+}
+function requestViewLink(r){
+  const pkg=String(r.pkg||'');
+  if(pkg.startsWith('site:')){
+    const host=pkg.slice(5).trim().toLowerCase();
+    if(/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host))
+      return ` <a href="https://${host}" target="_blank" rel="noopener noreferrer"><button>🌐 פתח את האתר: ${esc(host)}</button></a>`;
+    return '';
+  }
+  if(/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(pkg))
+    return ` <a href="https://play.google.com/store/apps/details?id=${encodeURIComponent(pkg)}" target="_blank" rel="noopener noreferrer"><button>▶️ ראה ב־Google Play: ${esc(pkg)}</button></a>`;
+  return '';
 }
 function renderQueue(){
   $('mod-queue').innerHTML=`<div class="card"><h2>✉️ מוקד בקשות (${requests.length})</h2>
   ${requests.map(r=>`<div class="card" style="margin:8px 0"><b>${esc(r.label)}</b>
-    <span class="muted">מאת ${esc(r.name||'')}</span><div>
-    <button class="good" onclick="approve('${r.id}',15)">אשר 15 דק׳</button>
-    <button class="good" onclick="approve('${r.id}',60)">אשר שעה</button>
-    <button class="good" onclick="approve('${r.id}',0)">אשר קבוע</button>
-    <button class="danger" onclick="deny('${r.id}')">דחה</button></div></div>`).join('')
-    ||'<div class="muted">אין בקשות ממתינות</div>'}</div>`;
+    <span class="muted">מאת ${esc(r.name||'')}</span>
+    ${r.entered?`<div>קוד בקשה שהוזן: ${esc(r.entered)} <span data-reqcode="${esc(r.id)}" class="muted">בודק…</span></div>`:''}
+    ${r.reason?`<div class="muted">סיבה: ${esc(r.reason)}</div>`:''}<div>
+    ${requestViewLink(r)}
+    <button class="good" data-act="approve" data-id="${esc(r.id)}" data-minutes="15">אשר 15 דק׳</button>
+    <button class="good" data-act="approve" data-id="${esc(r.id)}" data-minutes="60">אשר שעה</button>
+    <button class="good" data-act="approve" data-id="${esc(r.id)}" data-minutes="0">אשר קבוע</button>
+    ${r.pkg&&!String(r.pkg).startsWith('site:')?`<button class="good" data-act="approve-all" data-id="${esc(r.id)}">🌍 אשר לכולם + חנות</button>`:''}
+    <button class="danger" data-act="deny" data-id="${esc(r.id)}">דחה</button></div></div>`).join('')
+    ||'<div class="muted">אין בקשות ממתינות</div>'}</div>
+  <div class="card"><h2>🔔 אירועים מהמכשירים (${events.length})</h2>
+  ${events.map(e=>`<div style="padding:6px 0;border-bottom:1px solid var(--border)">
+    ${esc(eventText(e))} <span class="muted">${e.ts?new Date(e.ts).toLocaleString('he-IL'):''}</span></div>`).join('')
+    ||'<div class="muted">אין אירועים עדיין</div>'}</div>`;
 }
+// Verify entered request code against the hash in the device doc —
+// never trust a code_ok flag sent by the protected phone.
+async function verifyRequestCodes(){
+  for(const r of requests){
+    const el=document.querySelector('[data-reqcode="'+CSS.escape(String(r.id))+'"]');
+    if(!el||!r.entered)continue;
+    const d=devices.find(x=>x.code===r.code);
+    if(!d||!d.req_code_hash){el.textContent='(טרם אומת מול המכשיר)';continue;}
+    const h=await sha256hex('reqcode:'+String(r.code).toUpperCase().replace(/[^A-Z0-9]/g,'')+':'+String(r.entered).trim());
+    const ok=h===d.req_code_hash;
+    el.textContent=ok?'✓ נכון':'✗ שגוי!';
+    el.className=ok?'ok':'bad';
+  }
+}
+function markRequestHandled(id){ try{ firebase.firestore().collection('requests').doc(String(id)).update({status:'handled',handled_ts:Date.now()}); }catch(e){} }
 function approve(id,minutes){ const r=requests.find(x=>x.id===id); if(!r)return;
   const d=devices.find(x=>x.code===r.code);
   publish(d,Object.assign(base(minutes>0?'temp_app':'set_app'),
     minutes>0?{pkg:r.pkg,minutes}:{pkg:r.pkg,allow:true}));
-  requests=requests.filter(x=>x.id!==id); logAudit('אישור בקשה '+r.label); renderAll(); }
+  requests=requests.filter(x=>x.id!==id); markRequestHandled(id); logAudit('אישור בקשה '+r.label); renderAll(); }
+function approveAll(id){ const r=requests.find(x=>x.id===id); if(!r||!r.pkg)return;
+  devices.forEach(d=>publish(d,Object.assign(base('set_app'),{pkg:r.pkg,allow:true})));
+  const white=listArr('whitelist_apps'); if(!white.includes(r.pkg))white.push(r.pkg);
+  studio.blacklist_apps=listArr('blacklist_apps').filter(p=>p!==r.pkg);
+  studio.list_labels=studio.list_labels||{}; studio.list_labels[r.pkg]=r.label||r.pkg;
+  upsertCatalogExtra(r.pkg,r.label||r.pkg);
+  saveStudio(); publishGlobal();
+  requests=requests.filter(x=>x.id!==id); markRequestHandled(id);
+  logAudit('אישור לכולם + חנות: '+(r.label||r.pkg)); renderAll(); }
 function deny(id){ const r=requests.find(x=>x.id===id); if(!r)return;
   const d=devices.find(x=>x.code===r.code);
   publish(d,Object.assign(base('deny'),{req_id:r.id,label:r.label,approved:false}));
-  requests=requests.filter(x=>x.id!==id); logAudit('דחיית בקשה '+r.label); renderAll(); }
+  requests=requests.filter(x=>x.id!==id); markRequestHandled(id); logAudit('דחיית בקשה '+r.label); renderAll(); }
 
 function renderStudio(){
   const c=studio;
@@ -555,7 +787,7 @@ function renderPages(){
       oninput="studio.pages[${i}].icon=this.value;saveStudio()">
     <input value="${esc(p.title||'')}" placeholder="כותרת"
       oninput="studio.pages[${i}].title=this.value;saveStudio()">
-    <button onclick="studio.pages.splice(${i},1);saveStudio();renderStudio()">🗑️</button></div>
+    <button data-act="del-page" data-i="${i}">🗑️</button></div>
     <input value="${esc(p.body||'')}" placeholder="תוכן העמוד"
       oninput="studio.pages[${i}].body=this.value;saveStudio()">
    </div>`).join('')||'<div class="muted">אין עמודים</div>';
@@ -563,10 +795,10 @@ function renderPages(){
 function addPage(){ studio.pages.push({icon:'📄',title:'',body:''}); saveStudio(); renderStudio(); }
 function preview(){ const c=studio,el=$('screen'); if(!el)return;
   el.style.background=c.bg; el.style.color=c.ink;
-  el.innerHTML=`<div class="p-head" style="color:${c.primary}">🛡️ ${esc(c.app_name)}</div>
+  el.innerHTML=`<div class="p-head" style="color:${c.primary};display:flex;align-items:center;gap:8px"><img src="icon.png" alt="" style="width:34px;height:34px;border-radius:8px">${esc(c.app_name)}</div>
    <div class="p-body">
     <div class="p-card" style="background:${c.card};border-radius:${c.radius}px">
-      <div style="font-size:50px">🛡️</div>
+      <img src="icon.png" alt="שמירה" style="width:84px;height:84px;border-radius:20px">
       <div style="font-weight:900;color:${c.success}">${esc(c.status_text)}</div>
       <div class="muted">הגנה פעילה ✓</div></div>
     <div class="p-btn" style="background:${c.primary}">🏪 לחנות הכשרה</div>
@@ -581,7 +813,7 @@ function renderMsg(){
     <textarea id="msgBody" placeholder="תוכן ההודעה" rows="3"></textarea>
     <div class="row"><label>נמענים</label>
       <select id="msgTo" style="flex:1"><option value="all">כל המכשירים</option>
-      ${devices.map(d=>`<option value="${d.code}">${esc(d.name||d.device||d.code)}</option>`).join('')}</select></div>
+      ${devices.map(d=>`<option value="${esc(d.code)}">${esc(d.name||d.device||d.code)}</option>`).join('')}</select></div>
     <button class="primary" onclick="sendMsg()">שלח הודעה</button>
     <div class="muted">ההודעה מופיעה כהתראה ובמסך הסטטוס של המפוקח.</div></div>`;
 }
@@ -595,13 +827,17 @@ function renderOta(){
     <input id="otaVer" placeholder="מספר גרסה חדש, למשל 1.4" value="${esc(studio.ota_version||'')}">
     <input id="otaUrl" placeholder="קישור הורדה ל־APK" value="${esc(studio.ota_url||'')}">
     <textarea id="otaNotes" placeholder="מה חדש בגרסה" rows="2">${esc(studio.ota_notes||'')}</textarea>
+    <input id="otaSha" placeholder="גיבוב SHA-256 של ה־APK (חובה לאימות)" value="${esc(studio.ota_sha256||'')}">
     <label class="row"><span style="flex:1">עדכון חובה</span>
       <input type="checkbox" id="otaForce" ${studio.ota_force?'checked':''}></label>
     <button class="primary" onclick="publishOta()">פרסם עדכון לכל המכשירים</button>
     <div class="muted">במכשירים תופיע כרטיסיית עדכון במסך הסטטוס עם כפתור הורדה.</div></div>`;
 }
-function publishOta(){ studio.ota_version=$('otaVer').value.trim();
+function publishOta(){ const sha=$('otaSha').value.trim().toLowerCase();
+  if(!/^[0-9a-f]{64}$/.test(sha)){ alert('חובה גיבוב SHA-256 תקין של 64 תווים'); return; }
+  studio.ota_version=$('otaVer').value.trim();
   studio.ota_url=$('otaUrl').value.trim(); studio.ota_notes=$('otaNotes').value;
+  studio.ota_sha256=sha;
   studio.ota_force=$('otaForce').checked; saveStudio(); publishGlobal(); }
 function renderAudit(){
   $('mod-audit').innerHTML=`<div class="card"><h2>🧾 יומן ביקורת</h2><div id="log">${
@@ -613,5 +849,6 @@ if(sessionStorage.getItem('shmira_supervisor')){ $('login').style.display='none'
 showMod('dash');
 setInterval(renderAll,30000);
 </script>
+<div style="text-align:center;padding:14px"><a href="/privacy.html" target="_blank" rel="noopener" style="color:#93c5fd">🔒 מדיניות פרטיות ותנאי שימוש</a></div>
 </body>
 </html>

@@ -11,6 +11,11 @@ public class BootReceiver extends BroadcastReceiver {
             (Store.ROLE_PROTECTED.equals(Store.role(context)) && Store.protectionOn(context))
             || (Store.ROLE_GUARDIAN.equals(Store.role(context)) && Store.guardianConnected(context));
         if (shouldRun) {
+            // Automatic restore after reboot: guard service + status
+            // come back alone; accessibility/admin switches persist
+            // in Android unless someone turned them off (then the
+            // watchdog alerts the supervisor).
+            GuardService.restoreProtection(context, "boot");
             try { GuardService.start(context); } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
         }
     }

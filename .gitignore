@@ -1,2 +1,5 @@
+.secrets/
 *.keystore
-*.jks
+mapping/
+.fbconfig/
+build/
