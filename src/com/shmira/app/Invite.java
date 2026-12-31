@@ -46,18 +46,22 @@ public class Invite {
                         }
                         o.put("devices", codes);
                     }
-                    boolean ok = true;
                     // Invite lives in Firestore config (write main-only,
                     // get-by-hash for signed-in users, list main-only in
-                    // rules — invites cannot be enumerated).
-                    try {
-                        JSONObject inv = new JSONObject(o.toString());
-                        // devices stays a real Firestore array (rules check
-                        // membership for sub-supervisors).
-                        Fs.writeDoc(c, "config", "invite-" + hash("invite:"
-                            + code.toUpperCase().replace("-", "").trim()), inv);
-                    } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
-                    if (cb != null) cb.done(ok, o, ok ? "הקוד פורסם" : "פרסום הקוד נכשל — בדוק אינטרנט");
+                    // rules — invites cannot be enumerated). Success is
+                    // reported only after the server accepted the write,
+                    // otherwise the main supervisor would hand out a code
+                    // that does not exist.
+                    final JSONObject inv = new JSONObject(o.toString());
+                    final JSONObject result = o;
+                    Fs.writeDoc(c, "config", docId(code), inv, new Fs.BoolCallback() {
+                        public void done(boolean saved) {
+                            if (cb == null) return;
+                            if (saved) cb.done(true, result, "הקוד פורסם");
+                            else cb.done(false, null,
+                                "הקוד לא נשמר בשרת ולכן לא נוצר — בדוק אינטרנט ונסה שוב");
+                        }
+                    });
                 } catch (Exception e) {
                     if (cb != null) cb.done(false, null, "שגיאה: " + e.getMessage());
                 }
@@ -106,78 +110,145 @@ public class Invite {
                 .putString("main", mainEmail).apply();
     }
 
-    /** Burn a code after use / revoke it in Firestore. */
-    public static void consume(final Context c, final String code) {
-        try {
-            JSONObject used = new JSONObject();
-            // kind is preserved (supervisor/user) so rules can verify a
-            // supervisor doc against the redeemed invite.
-            used.put("status", "used");
-            used.put("used_by", Fb.email(c).toLowerCase());
-            used.put("used_ts", System.currentTimeMillis() / 1000);
-            Fs.updateDoc(c, "config", "invite-" + hash("invite:"
-                + code.toUpperCase().replace("-", "").trim()), used);
-        } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
+    static String normalize(String code) {
+        return code.toUpperCase().replace("-", "").trim();
     }
+    static String codeHash(String code) { return hash("invite:" + normalize(code)); }
+    static String docId(String code) { return "invite-" + codeHash(code); }
 
-    /** Burn the invite, then (supervisor kind) auto-create
-     *  supervisors/{email} with the shared device list. Sequential so the
-     *  security rules can verify the doc against the redeemed invite. */
     public static String inviteHash(Context c) {
         return c.getSharedPreferences("shmira_invite", Context.MODE_PRIVATE)
             .getString("invite_hash", "");
     }
 
-    public static void redeem(final Context c, final String code,
-                              final JSONObject invite) {
-        c.getSharedPreferences("shmira_invite", Context.MODE_PRIVATE).edit()
-            .putString("invite_hash", hash("invite:"
-                + code.toUpperCase().replace("-", "").trim())).apply();
-        try {
-            JSONObject used = new JSONObject();
-            used.put("status", "used");
-            used.put("used_by", Fb.email(c).toLowerCase());
-            used.put("used_ts", System.currentTimeMillis() / 1000);
-            final String docId = "invite-" + hash("invite:"
-                + code.toUpperCase().replace("-", "").trim());
-            Fs.updateDoc(c, "config", docId, used, new Fs.BoolCallback() {
-                public void done(boolean ok) {
-                    if (!ok || invite == null
-                            || !"supervisor".equals(invite.optString("kind"))) return;
-                    createSupervisorDoc(c, code, invite);
-                }
-            });
-        } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
+    private static JSONObject burnFields(Context c) throws Exception {
+        JSONObject used = new JSONObject();
+        used.put("status", "used");
+        used.put("used_by", Fb.email(c).toLowerCase());
+        used.put("used_ts", System.currentTimeMillis() / 1000);
+        return used;
     }
 
-    public static void createSupervisorDoc(final Context c, final String code,
-                                           final JSONObject invite) {
+    private static JSONArray inviteDevices(JSONObject invite) {
+        JSONArray devs = invite.optJSONArray("devices");
+        if (devs == null) {
+            devs = new JSONArray();
+            String raw = invite.optString("devices");
+            if (raw.startsWith("[")) {
+                try { devs = new JSONArray(raw); } catch (Exception ignored) {}
+            }
+        }
+        return devs;
+    }
+
+    /** Activation. Burning the invite and creating the device (or
+     *  supervisor) document are ONE atomic commit: both succeed or neither
+     *  does. Local state changes only after the server confirmed, so a
+     *  failed attempt leaves the code valid for the next try. */
+    public static void activate(final Context c, final String code,
+                                final JSONObject invite, final Fs.CommitCallback cb) {
         try {
-            String email = Fb.email(c).toLowerCase();
-            if (email.length() == 0) return;
-            JSONArray devs = invite.optJSONArray("devices");
-            if (devs == null) {
-                devs = new JSONArray();
-                String raw = invite.optString("devices");
-                if (raw.startsWith("[")) {
-                    try { devs = new JSONArray(raw); } catch (Exception ignored) {}
+            final String kind = invite.optString("kind");
+            final String email = Fb.email(c).toLowerCase();
+            if (email.length() == 0) {
+                cb.done(new Fs.CommitResult(false, Fs.FAIL_AUTH, "no email")); return;
+            }
+            final String hash = codeHash(code);
+            final String main = invite.optString("main", MAIN_EMAIL);
+            final int days = invite.optInt("days", 0);
+            final long now = System.currentTimeMillis() / 1000;
+            final long exp = days <= 0 ? 0 : now + days * 86400L;
+            java.util.List<Fs.Write> writes = new java.util.ArrayList<Fs.Write>();
+            writes.add(Fs.Write.update("config", "invite-" + hash, burnFields(c)));
+            if ("supervisor".equals(kind)) {
+                JSONObject doc = new JSONObject();
+                doc.put("email", email);
+                doc.put("main", main);
+                doc.put("devices", inviteDevices(invite));
+                doc.put("invite_hash", hash);
+                doc.put("status", "active");
+                doc.put("created_ts", now);
+                writes.add(Fs.Write.create("supervisors", email, doc));
+            } else {
+                if (Store.code(c).length() == 0) Store.setCode(c, Store.newCode());
+                JSONObject o = deviceFields(c, main);
+                o.put("expires", exp);            // always written, 0 = unlimited
+                o.put("registered", now);
+                o.put("invite_hash", hash);
+                writes.add(Fs.Write.create("devices", Store.code(c), o));
+            }
+            Fs.commit(c, writes, new Fs.CommitCallback() {
+                public void done(Fs.CommitResult r) {
+                    if (r.ok) {
+                        c.getSharedPreferences("shmira_invite", Context.MODE_PRIVATE).edit()
+                            .putString("invite_hash", hash).apply();
+                        setActivated(c, kind, main);
+                        setSubscriptionExact(c, exp, now, days);
+                        if ("supervisor".equals(kind)) {
+                            JSONArray devs = inviteDevices(invite);
+                            for (int i = 0; i < devs.length(); i++) {
+                                String dc = devs.optString(i);
+                                if (dc.length() > 0) Store.addDevice(c, dc, "");
+                            }
+                            Store.broadcast(c);
+                        }
+                    } else {
+                        Store.log(c, "הפעלה נכשלה: " + r.detail);
+                    }
+                    cb.done(r);
+                }
+            });
+        } catch (Exception e) {
+            cb.done(new Fs.CommitResult(false, Fs.FAIL_OTHER, String.valueOf(e)));
+        }
+    }
+
+    /** Renewal: burn the code and extend the device in one atomic commit.
+     *  Days left are kept: renewing early adds to the remaining time. */
+    public static void renew(final Context c, final String code,
+                             final JSONObject invite, final Fs.CommitCallback cb) {
+        final String devCode = Store.code(c);
+        if (devCode.length() == 0) {
+            cb.done(new Fs.CommitResult(false, Fs.FAIL_OTHER, "no device code")); return;
+        }
+        // The rules extend from the SERVER's current expiry, so read it first.
+        Fs.getDoc(c, "devices", devCode, new Fs.DocCallback() {
+            public void done(JSONObject dev) {
+                try {
+                    if (dev == null) {
+                        cb.done(new Fs.CommitResult(false, Fs.FAIL_NETWORK, "device doc unavailable"));
+                        return;
+                    }
+                    final String hash = codeHash(code);
+                    final int days = invite.optInt("days", 0);
+                    final long now = System.currentTimeMillis() / 1000;
+                    long oldExp = dev.optLong("expires", 0);
+                    long start = oldExp > now ? oldExp : now;
+                    final long exp = days <= 0 ? 0 : start + days * 86400L;
+                    JSONObject upd = new JSONObject();
+                    upd.put("expires", exp);
+                    upd.put("invite_hash", hash);
+                    upd.put("registered", now);
+                    java.util.List<Fs.Write> writes = new java.util.ArrayList<Fs.Write>();
+                    writes.add(Fs.Write.update("config", "invite-" + hash, burnFields(c)));
+                    writes.add(Fs.Write.update("devices", devCode, upd));
+                    Fs.commit(c, writes, new Fs.CommitCallback() {
+                        public void done(Fs.CommitResult r) {
+                            if (r.ok) {
+                                c.getSharedPreferences("shmira_invite", Context.MODE_PRIVATE)
+                                    .edit().putString("invite_hash", hash).apply();
+                                setSubscriptionExact(c, exp, now, days);
+                            } else {
+                                Store.log(c, "חידוש נכשל: " + r.detail);
+                            }
+                            cb.done(r);
+                        }
+                    });
+                } catch (Exception e) {
+                    cb.done(new Fs.CommitResult(false, Fs.FAIL_OTHER, String.valueOf(e)));
                 }
             }
-            JSONObject doc = new JSONObject();
-            doc.put("email", email);
-            doc.put("main", invite.optString("main", MAIN_EMAIL));
-            doc.put("devices", devs);
-            doc.put("invite_hash", hash("invite:"
-                + code.toUpperCase().replace("-", "").trim()));
-            doc.put("status", "active");
-            doc.put("created_ts", System.currentTimeMillis() / 1000);
-            Fs.writeDoc(c, "supervisors", email, doc);
-            for (int i = 0; i < devs.length(); i++) {
-                String dc = devs.optString(i);
-                if (dc.length() > 0) Store.addDevice(c, dc, "");
-            }
-            Store.broadcast(c);
-        } catch (Exception ignored) { android.util.Log.w("Shmira", "ignored", ignored); }
+        });
     }
 
     /** Main supervisor: keep every sub-supervisor's shared list current. */
@@ -326,6 +397,26 @@ public class Invite {
         } catch (Exception e) { return "x"; }
     }
 
+    /** Common device-document fields (no subscription fields). */
+    static JSONObject deviceFields(Context c, String main) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("code", Store.code(c));
+        o.put("name", Store.myName(c));
+        o.put("phone", Store.myPhone(c));
+        o.put("email", Fb.email(c));
+        o.put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+        o.put("device_id", android.provider.Settings.Secure.getString(
+            c.getContentResolver(), android.provider.Settings.Secure.ANDROID_ID));
+        o.put("ts", System.currentTimeMillis() / 1000);
+        o.put("main", main);
+        o.put("protection", Store.protectionOn(c));
+        o.put("accessibility", Store.accessibilityOn(c));
+        o.put("device_admin", Store.deviceAdminOn(c));
+        String rch = Store.requestCodeHash(c);
+        if (rch.length() > 0) o.put("req_code_hash", rch);
+        return o;
+    }
+
     /** Protected device registers itself under its main supervisor. */
     public static void publishRegistration(final Context c) {
         final String main = c.getSharedPreferences("shmira_invite", Context.MODE_PRIVATE)
@@ -335,44 +426,21 @@ public class Invite {
         Fs.getDoc(c, "devices", code, new Fs.DocCallback() {
             public void done(JSONObject existing) {
                 try {
-                    JSONObject o = new JSONObject();
-                    o.put("code", code);
-                    o.put("name", Store.myName(c));
-                    o.put("phone", Store.myPhone(c));
-                    o.put("email", Fb.email(c));
-                    o.put("model", android.os.Build.MANUFACTURER + " "
-                        + android.os.Build.MODEL);
-                    o.put("device_id", android.provider.Settings.Secure.getString(
-                        c.getContentResolver(),
-                        android.provider.Settings.Secure.ANDROID_ID));
-                    o.put("ts", System.currentTimeMillis() / 1000);
-                    o.put("session_token", sessionToken(c));
-                    o.put("main", main);
-                    o.put("protection", Store.protectionOn(c));
-                    o.put("accessibility", Store.accessibilityOn(c));
-                    o.put("device_admin", Store.deviceAdminOn(c));
-                    String rch = Store.requestCodeHash(c);
-                    if (rch.length() > 0) o.put("req_code_hash", rch);
+                    // The device document is created only by activate(),
+                    // atomically with burning the invite. A device that
+                    // activated under an older version without a server doc
+                    // cannot create one here (the rules require a burned
+                    // invite in the same commit) and needs a new code.
                     if (existing == null) {
-                        // First registration: include subscription so the
-                        // server doc is the source of truth from day one.
-                        long exp = expiry(c);
-                        if (exp > 0) o.put("expires", exp);
-                        o.put("registered", registeredAt(c));
-                        // Proof for rules: device creation is tied to the
-                        // burned invite (kind/days/used_by checked there),
-                        // so a self-created device cannot claim a long or
-                        // unlimited subscription.
-                        if (inviteHash(c).length() > 0)
-                            o.put("invite_hash", inviteHash(c));
-                        Fs.writeDevice(c, code, o);
-                    } else {
-                        // Existing doc: partial update only. expires /
-                        // registered are server-owned (supervisor writes
-                        // them); the protected side must not rewrite them.
-                        adoptServerSubscription(c, existing);
-                        Fs.updateDoc(c, "devices", code, o);
+                        Store.log(c, "מסמך המכשיר לא קיים בשרת — נדרש קוד הפעלה חדש");
+                        return;
                     }
+                    JSONObject o = deviceFields(c, main);
+                    o.put("session_token", sessionToken(c));
+                    // expires / registered are server-owned (renewal and the
+                    // supervisor write them); the protected side adopts them.
+                    adoptServerSubscription(c, existing);
+                    Fs.updateDoc(c, "devices", code, o);
                 } catch (Exception ignored) {
                     android.util.Log.w("Shmira", "ignored", ignored);
                 }
@@ -488,6 +556,12 @@ public class Invite {
         long exp = days <= 0 ? 0 : now + days * 86400L;
         c.getSharedPreferences("shmira_invite", Context.MODE_PRIVATE).edit()
                 .putLong("expires", exp).putLong("registered", now)
+                .putInt("days", days).apply();
+    }
+    /** Store the exact subscription values that the server accepted. */
+    public static void setSubscriptionExact(Context c, long exp, long registered, int days) {
+        c.getSharedPreferences("shmira_invite", Context.MODE_PRIVATE).edit()
+                .putLong("expires", exp).putLong("registered", registered)
                 .putInt("days", days).apply();
     }
     public static long expiry(Context c) {

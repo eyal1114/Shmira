@@ -174,7 +174,9 @@ function loadFirestoreDevices(){
       if(!ex){ ex={code:d.code}; devices.push(ex); }
       ex.name=d.name||ex.name; ex.phone=d.phone||ex.phone;
       ex.username=d.email||ex.username; ex.device=d.model||ex.device; ex.device_id=d.device_id||ex.device_id;
-      ex.registered=d.registered||ex.registered; ex.expires=d.expires||ex.expires;
+      ex.registered=d.registered||ex.registered;
+      // 0 = unlimited is a real value; do not fall back to the old date.
+      ex.expires=(d.expires!==undefined&&d.expires!==null)?d.expires:ex.expires;
       ex.req_code_hash=d.req_code_hash||ex.req_code_hash;
       // Stage 2: status + app list also arrive from Firestore devices doc.
       if(d.status_ts&&(d.status_ts>(ex.status_ts||0))){ ex.status_ts=d.status_ts;
@@ -330,24 +332,25 @@ async function publishInvite(kind,days){
   const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code=''; const arr=new Uint8Array(8); crypto.getRandomValues(arr);
   arr.forEach(b=>code+=chars[b%chars.length]);
-  const topic='shmira1/inv-'+(await sha256hex('invite:'+code)).slice(0,36);
   const payload={kind,main:MAIN_EMAIL,ts:Math.floor(Date.now()/1000),days,status:'active'};
   if(kind==='supervisor') payload.devices=devices.map(d=>d.code);
-  // Stage 2: mirror invite to Firestore config (same doc id as Android).
-  try{ const inv=Object.assign({},payload);
-    // devices stays a real Firestore array for sub-supervisor rules.
-    await firebase.firestore().collection('config')
-      .doc('invite-'+(await sha256hex('invite:'+code)).slice(0,24)).set(inv);
-  }catch(e){ console.warn('firestore invite',e); }
+  // The code exists only if the server accepted it. A failure is reported
+  // to the caller; a code is never shown for an invite that was not saved.
+  const inv=Object.assign({},payload);
+  // devices stays a real Firestore array for sub-supervisor rules.
+  await firebase.firestore().collection('config')
+    .doc('invite-'+(await sha256hex('invite:'+code)).slice(0,24)).set(inv);
   logAudit('יצירת קוד '+kind+' ל-'+days+' ימים');
   return code;
 }
 async function createUserCode(){
   const days=parseInt($('codeDays').value);
-  $('newCode').value=await publishInvite('user',days);
+  try{ $('newCode').value=await publishInvite('user',days); }
+  catch(e){ $('newCode').value=''; alert('הקוד לא נשמר בשרת ולכן לא נוצר: '+(e.message||e)); }
 }
 async function createSupervisorCode(){
-  $('newCode').value=await publishInvite('supervisor',0);
+  try{ $('newCode').value=await publishInvite('supervisor',0); }
+  catch(e){ $('newCode').value=''; alert('הקוד לא נשמר בשרת ולכן לא נוצר: '+(e.message||e)); }
 }
 function copyCode(){
   const v=$('newCode').value; if(!v) return;

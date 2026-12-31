@@ -137,6 +137,112 @@ public class Fs {
         }}).start();
     }
 
+    // ---- atomic multi-document commit (documents:commit) ----
+
+    /** One write inside a commit. */
+    public static class Write {
+        final String col, id; final JSONObject plain;
+        final boolean partial; final int precondition; // 0 none, 1 must exist, 2 must not exist
+        private Write(String col, String id, JSONObject plain, boolean partial, int pre) {
+            this.col = col; this.id = id; this.plain = plain;
+            this.partial = partial; this.precondition = pre;
+        }
+        /** Create a new document (fails if it already exists). */
+        public static Write create(String col, String id, JSONObject plain) {
+            return new Write(col, id, plain, false, 2);
+        }
+        /** Update only the given fields of an existing document. */
+        public static Write update(String col, String id, JSONObject plain) {
+            return new Write(col, id, plain, true, 1);
+        }
+    }
+
+    public static final int FAIL_NONE = 0, FAIL_NETWORK = 1, FAIL_PERMISSION = 2,
+        FAIL_CONFLICT = 3, FAIL_AUTH = 4, FAIL_OTHER = 5;
+
+    public static class CommitResult {
+        public final boolean ok; public final int failure; public final String detail;
+        CommitResult(boolean ok, int failure, String detail) {
+            this.ok = ok; this.failure = failure; this.detail = detail;
+        }
+        /** Hebrew, user-facing reason. */
+        public String message() {
+            switch (failure) {
+                case FAIL_NETWORK: return "אין חיבור לאינטרנט — נסה שוב כשיש רשת";
+                case FAIL_PERMISSION:
+                    return "השרת דחה את הפעולה: הקוד נוצל, פג תוקפו, או שהשעון בטלפון לא מדויק";
+                case FAIL_CONFLICT: return "הפעולה כבר בוצעה או שהנתונים השתנו — נסה שוב";
+                case FAIL_AUTH: return "ההתחברות פגה — התחבר מחדש עם Google";
+                default: return "שגיאה בשרת — נסה שוב";
+            }
+        }
+    }
+    public interface CommitCallback { void done(CommitResult r); }
+
+    /** All writes succeed or none do. The callback runs on a background
+     *  thread and fires exactly once. Nothing is reported as done unless
+     *  the server answered 2xx. */
+    public static void commit(final Context c, final java.util.List<Write> writes,
+                              final CommitCallback cb) {
+        final Context app = c.getApplicationContext();
+        new Thread(new Runnable() { public void run() {
+            CommitResult res;
+            try {
+                String t = token(app);
+                if (t.length() == 0) {
+                    res = new CommitResult(false, FAIL_AUTH, "no token");
+                } else {
+                    String base = "projects/" + Fb.PROJECT + "/databases/(default)/documents/";
+                    JSONArray arr = new JSONArray();
+                    for (Write w : writes) {
+                        JSONObject doc = fields(w.plain);
+                        doc.put("name", base + w.col + "/" + w.id);
+                        JSONObject wr = new JSONObject().put("update", doc);
+                        if (w.partial) {
+                            JSONArray mask = new JSONArray();
+                            java.util.Iterator<String> it = w.plain.keys();
+                            while (it.hasNext()) mask.put(it.next());
+                            wr.put("updateMask", new JSONObject().put("fieldPaths", mask));
+                        }
+                        if (w.precondition == 1)
+                            wr.put("currentDocument", new JSONObject().put("exists", true));
+                        else if (w.precondition == 2)
+                            wr.put("currentDocument", new JSONObject().put("exists", false));
+                        arr.put(wr);
+                    }
+                    HttpURLConnection conn = (HttpURLConnection) new URL(
+                        "https://firestore.googleapis.com/v1/projects/" + Fb.PROJECT
+                        + "/databases/(default)/documents:commit").openConnection();
+                    conn.setConnectTimeout(10000); conn.setReadTimeout(15000);
+                    conn.setRequestMethod("POST");
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Authorization", "Bearer " + t);
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    OutputStream os = conn.getOutputStream();
+                    os.write(new JSONObject().put("writes", arr).toString().getBytes("UTF-8"));
+                    os.close();
+                    int rc = conn.getResponseCode();
+                    String body = read(conn);
+                    if (rc >= 200 && rc < 300) res = new CommitResult(true, FAIL_NONE, "");
+                    else {
+                        int f = FAIL_OTHER;
+                        if (rc == 401) f = FAIL_AUTH;
+                        else if (rc == 403) f = FAIL_PERMISSION;
+                        else if (rc == 409 || rc == 404 || rc == 400
+                                 && body.contains("FAILED_PRECONDITION")) f = FAIL_CONFLICT;
+                        res = new CommitResult(false, f, rc + " " + body);
+                    }
+                }
+            } catch (java.io.IOException e) {
+                res = new CommitResult(false, FAIL_NETWORK, String.valueOf(e));
+            } catch (Exception e) {
+                android.util.Log.w("Shmira", "commit", e);
+                res = new CommitResult(false, FAIL_OTHER, String.valueOf(e));
+            }
+            if (cb != null) cb.done(res);
+        }}).start();
+    }
+
     /** Inverse of fields(): Firestore typed values -> plain JSONObject.
      *  Nested objects/arrays were stored as JSON strings, so parse them back. */
     private static JSONObject unfields(JSONObject doc) throws Exception {

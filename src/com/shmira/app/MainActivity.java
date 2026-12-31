@@ -157,39 +157,7 @@ public class MainActivity extends Activity {
                                                 : "זה קוד משתמש, לא קוד מפקח");
                                             askInviteCode(email); return;
                                         }
-                                        Invite.setActivated(MainActivity.this, kind,
-                                                invite.optString("main"));
-                                        Invite.setSubscription(MainActivity.this,
-                                                invite.optInt("days", 0));
-                                        Invite.redeem(MainActivity.this, code, invite);
-                                        boolean supervisor = "supervisor".equals(kind);
-                                        pendingGoogleRole = supervisor
-                                                ? Store.ROLE_GUARDIAN : Store.ROLE_PROTECTED;
-                                        if (supervisor) {
-                                            JSONArray devs = invite.optJSONArray("devices");
-                                            if (devs != null) {
-                                                for (int i = 0; i < devs.length(); i++) {
-                                                    String dc = devs.optString(i);
-                                                    if (dc.length() > 0)
-                                                        Store.addDevice(MainActivity.this, dc, "");
-                                                }
-                                            }
-                                        }
-                                        forceEntry = false;
-                                        Store.setRole(MainActivity.this, pendingGoogleRole);
-                                        if (supervisor) {
-                                            Store.setGuardianConnected(MainActivity.this, true);
-                                            toast("הופעלת כמפקח תחת המפקח הראשי ✓");
-                                        } else {
-                                            if (Store.code(MainActivity.this).length() == 0)
-                                                Store.setCode(MainActivity.this, Store.newCode());
-                                            Invite.claimSession(MainActivity.this);
-                                            toast("החשבון הופעל ✓");
-                                        }
-                                        GuardService.start(MainActivity.this);
-                                        GuardService.announce(MainActivity.this);
-                                        if (!supervisor) Invite.publishRegistration(MainActivity.this);
-                                        buildUi();
+                                        activateWithInvite(email, code, invite, kind);
                                     }
                                 });
                             }
@@ -198,6 +166,45 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("ביטול", null)
                 .show();
+    }
+
+
+    /** Activation = ONE atomic server commit (burn invite + create the
+     *  device/supervisor document). The UI says "activated" only after the
+     *  server confirmed; on failure the code stays valid. */
+    private void activateWithInvite(final String email, final String code,
+                                    final JSONObject invite, final String kind) {
+        final boolean supervisor = "supervisor".equals(kind);
+        showLoading("מפעיל…");
+        Invite.activate(this, code, invite, new Fs.CommitCallback() {
+            public void done(final Fs.CommitResult r) {
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        hideLoading();
+                        if (!r.ok) {
+                            toast(r.message() + " (הקוד נשאר תקף)");
+                            askInviteCode(email);
+                            return;
+                        }
+                        pendingGoogleRole = supervisor
+                                ? Store.ROLE_GUARDIAN : Store.ROLE_PROTECTED;
+                        forceEntry = false;
+                        Store.setRole(MainActivity.this, pendingGoogleRole);
+                        if (supervisor) {
+                            Store.setGuardianConnected(MainActivity.this, true);
+                            toast("הופעלת כמפקח תחת המפקח הראשי ✓");
+                        } else {
+                            Invite.claimSession(MainActivity.this);
+                            toast("החשבון הופעל ✓");
+                        }
+                        GuardService.start(MainActivity.this);
+                        GuardService.announce(MainActivity.this);
+                        if (!supervisor) Invite.publishRegistration(MainActivity.this);
+                        buildUi();
+                    }
+                });
+            }
+        });
     }
 
     private void handleGoogleResult(Intent data) {
@@ -220,26 +227,6 @@ public class MainActivity extends Activity {
                                     Store.myPhone(MainActivity.this));
                             }
                             boolean isMainEmail = Invite.MAIN_EMAIL.equalsIgnoreCase(email);
-                            if (!isMainEmail && pendingInvite != null) {
-                                String kind = pendingInvite.optString("kind");
-                                Invite.setActivated(MainActivity.this, kind,
-                                        pendingInvite.optString("main"));
-                                Invite.setSubscription(MainActivity.this,
-                                        pendingInvite.optInt("days", 0));
-                                if ("supervisor".equals(kind)) {
-                                    JSONArray devs = pendingInvite.optJSONArray("devices");
-                                    if (devs != null) {
-                                        for (int i = 0; i < devs.length(); i++) {
-                                            String dc = devs.optString(i);
-                                            if (dc.length() > 0)
-                                                Store.addDevice(MainActivity.this, dc, "");
-                                        }
-                                    }
-                                }
-                                Invite.redeem(MainActivity.this, pendingInviteCode,
-                                        pendingInvite);
-                                pendingInvite = null; pendingInviteCode = "";
-                            }
                             if (!isMainEmail && !Invite.isActivated(MainActivity.this)) {
                                 askInviteCode(email);
                                 return;
@@ -4097,11 +4084,24 @@ public class MainActivity extends Activity {
                                         if (!"user".equals(invite.optString("kind"))) {
                                             toast("זה לא קוד משתמש"); showRenewDialog(); return;
                                         }
-                                        Invite.setSubscription(MainActivity.this, invite.optInt("days", 0));
-                                        Invite.consume(MainActivity.this, code);
-                                        Invite.publishRegistration(MainActivity.this);
-                                        toast("ההגנה חודשה ✓");
-                                        buildUi();
+                                        showLoading("מחדש…");
+                                        Invite.renew(MainActivity.this, code, invite, new Fs.CommitCallback() {
+                                            public void done(final Fs.CommitResult r) {
+                                                runOnUiThread(new Runnable() {
+                                                    public void run() {
+                                                        hideLoading();
+                                                        if (!r.ok) {
+                                                            toast(r.message() + " (הקוד נשאר תקף)");
+                                                            showRenewDialog();
+                                                            return;
+                                                        }
+                                                        Invite.publishRegistration(MainActivity.this);
+                                                        toast("ההגנה חודשה ✓");
+                                                        buildUi();
+                                                    }
+                                                });
+                                            }
+                                        });
                                     }
                                 });
                             }

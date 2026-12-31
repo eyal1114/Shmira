@@ -46,6 +46,34 @@ service cloud.firestore {
     function inviteDoc(hash) {
       return get(/databases/$(database)/documents/config/$( 'invite-' + hash)).data;
     }
+    function invitePath(h) {
+      return /databases/$(database)/documents/config/$('invite-' + h);
+    }
+    // The invite was ACTIVE before this request and is USED by me after it
+    // (getAfter sees the state after the whole commit). A code therefore
+    // cannot be spent twice, and validity (7 days) is counted from the
+    // moment of redemption, not creation of the surrounding documents.
+    function burnsNow(h, kind) {
+      return h is string && exists(invitePath(h))
+        && get(invitePath(h)).data.status == 'active'
+        && get(invitePath(h)).data.kind == kind
+        && request.time.toMillis() / 1000 <= get(invitePath(h)).data.ts + 7 * 86400
+        && getAfter(invitePath(h)).data.status == 'used'
+        && getAfter(invitePath(h)).data.used_by == myEmail();
+    }
+    // New expiry = max(old expiry, now) + invite days (1h slack for clocks).
+    // 0 = unlimited and must be written explicitly.
+    function validExpiry(h, oldExp) {
+      return 'expires' in request.resource.data
+        && request.resource.data.expires is number
+        && (get(invitePath(h)).data.get('days', 0) == 0
+            ? request.resource.data.expires == 0
+            : (request.resource.data.expires > request.time.toMillis() / 1000
+               && request.resource.data.expires
+                    <= (oldExp > request.time.toMillis() / 1000
+                          ? oldExp : request.time.toMillis() / 1000)
+                       + get(invitePath(h)).data.get('days', 0) * 86400 + 3600));
+    }
 
     match /supervisors/{supEmail} {
       allow get: if isMain() || (signedIn() && myEmail() == supEmail);
@@ -58,9 +86,7 @@ service cloud.firestore {
         && request.resource.data.devices.size() <= 500
         && request.resource.data.invite_hash is string
         && exists(/databases/$(database)/documents/config/$( 'invite-' + request.resource.data.invite_hash))
-        && inviteDoc(request.resource.data.invite_hash).kind == 'supervisor'
-        && inviteDoc(request.resource.data.invite_hash).status == 'used'
-        && inviteDoc(request.resource.data.invite_hash).used_by == supEmail
+        && burnsNow(request.resource.data.invite_hash, 'supervisor')
         && inviteDoc(request.resource.data.invite_hash).main == request.resource.data.main
         && inviteDoc(request.resource.data.invite_hash).devices == request.resource.data.devices);
       allow update, delete: if isMain();
@@ -129,22 +155,9 @@ service cloud.firestore {
         && optStr(request.resource.data, 'apps_json', 300000)
         && request.resource.data.invite_hash is string
         && exists(/databases/$(database)/documents/config/$( 'invite-' + request.resource.data.invite_hash))
-        && inviteDoc(request.resource.data.invite_hash).kind == 'user'
-        && inviteDoc(request.resource.data.invite_hash).status == 'used'
-        && inviteDoc(request.resource.data.invite_hash).used_by == myEmail()
+        && burnsNow(request.resource.data.invite_hash, 'user')
         && inviteDoc(request.resource.data.invite_hash).main == request.resource.data.main
-        && (
-          (inviteDoc(request.resource.data.invite_hash).get('days', 0) == 0
-            && request.resource.data.get('expires', 0) == 0)
-          || (inviteDoc(request.resource.data.invite_hash).get('days', 0) > 0
-            && request.resource.data.get('expires', 0) is number
-            && request.resource.data.expires
-                 <= inviteDoc(request.resource.data.invite_hash).ts
-                    + inviteDoc(request.resource.data.invite_hash).days * 86400
-                    + 86400
-            && request.resource.data.expires
-                 > request.time.toMillis() / 1000 - 86400)
-        ));
+        && validExpiry(request.resource.data.invite_hash, 0));
       allow update: if isMain()
         || (signedIn() && resource.data.email == myEmail()
             && request.resource.data.email == resource.data.email
@@ -155,6 +168,19 @@ service cloud.firestore {
                           'app_version', 'temp_all_until', 'apps_json',
                           'apps_ts', 'email'])
             && optStr(request.resource.data, 'apps_json', 300000))
+        // Renewal by the protected user: burn a new user invite and extend
+        // expiry in the same commit. Nothing else may change here.
+        || (signedIn() && resource.data.email == myEmail()
+            && request.resource.data.email == resource.data.email
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['expires', 'invite_hash', 'registered'])
+            && request.resource.data.invite_hash != resource.data.get('invite_hash', '')
+            && burnsNow(request.resource.data.invite_hash, 'user')
+            && inviteDoc(request.resource.data.invite_hash).main == resource.data.main
+            && request.resource.data.registered is number
+            && request.resource.data.registered <= request.time.toMillis() / 1000 + 3600
+            && validExpiry(request.resource.data.invite_hash,
+                           resource.data.get('expires', 0)))
         || (canSupervise(code)
             && request.resource.data.email == resource.data.email
             && request.resource.data.main == resource.data.main
@@ -258,7 +284,7 @@ service cloud.firestore {
       allow delete: if isMain();
       allow update: if isMain()
         || (signedIn() && doc != 'global'
-            && resource.data.status != 'used'
+            && resource.data.status == 'active'
             && request.resource.data.status == 'used'
             && request.resource.data.used_by == myEmail()
             && onlyChanged(['status', 'used_by', 'used_ts']));
